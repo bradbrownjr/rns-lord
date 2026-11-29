@@ -175,7 +175,6 @@ async function handle(conn: net.Socket, raw: string): Promise<void> {
 }
 
 fs.mkdirSync(path.dirname(socketPath), {recursive: true, mode: 0o700});
-if (fs.existsSync(socketPath)) throw new Error('Socket path already exists; remove a stale socket only after checking the service is stopped.');
 const server = net.createServer(conn => {
     conn.on('error', () => {});
     conn.setTimeout(6000, () => conn.destroy());
@@ -187,7 +186,38 @@ const server = net.createServer(conn => {
         if (i >= 0) { conn.removeAllListeners('data'); void handle(conn, data.slice(0, i)).catch(e => { console.error(e); response(conn, {error:'Game service error.'}); }); }
     });
 });
-server.listen(socketPath, () => { fs.chmodSync(socketPath, 0o600); console.log('LoRD bridge listening on local socket'); });
+// A crash can leave the socket file on a persistent volume. Remove it only
+// after proving that it is a socket with no listener, and that it has not
+// been replaced since the check. Never unlink a regular file or a live socket.
+async function prepareSocket(): Promise<void> {
+    let previous: fs.Stats;
+    try { previous = fs.lstatSync(socketPath); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; throw error; }
+    if (!previous.isSocket()) throw new Error('Socket path exists and is not a socket.');
+    await new Promise<void>((resolve, reject) => {
+        const probe = net.createConnection(socketPath);
+        probe.setTimeout(1000, () => { probe.destroy(); reject(new Error('Existing socket did not respond.')); });
+        probe.once('connect', () => { probe.destroy(); reject(new Error('A LoRD bridge is already listening.')); });
+        probe.once('error', error => {
+            if ((error as NodeJS.ErrnoException).code !== 'ECONNREFUSED') return reject(error);
+            try {
+                const current = fs.lstatSync(socketPath);
+                if (!current.isSocket() || current.dev !== previous.dev || current.ino !== previous.ino)
+                    throw new Error('Socket path changed during startup.');
+                fs.unlinkSync(socketPath);
+                resolve();
+            } catch (err) { reject(err); }
+        });
+    });
+}
+let ownSocket: fs.Stats | null = null;
+void prepareSocket().then(() => {
+    server.listen(socketPath, () => {
+        ownSocket = fs.lstatSync(socketPath);
+        fs.chmodSync(socketPath, 0o600);
+        console.log('LoRD bridge listening on local socket');
+    });
+}).catch(error => { console.error('Cannot start LoRD bridge:', error); process.exit(1); });
 setInterval(() => {
     const now = Date.now();
     for (const [id, when] of lastChanges) if (now - when > 60000 && !sessions.has(id)) lastChanges.delete(id);
@@ -209,7 +239,11 @@ async function shutdown() {
         Promise.allSettled(active.map(session => session.running)),
         new Promise(resolve => setTimeout(resolve, 2000)),
     ]);
-    try { fs.unlinkSync(socketPath); } catch {}
+    try {
+        const current = fs.lstatSync(socketPath);
+        if (ownSocket && current.isSocket() && current.dev === ownSocket.dev && current.ino === ownSocket.ino)
+            fs.unlinkSync(socketPath);
+    } catch {}
     process.exit(0);
 }
 process.on('SIGINT', () => { void shutdown(); });

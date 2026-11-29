@@ -167,6 +167,7 @@ class BridgeIntegrationTests(unittest.TestCase):
             state = self.step(state, value)
         state = self.advance_to(state, 'Forest')
         self.assertIn('RestartRanger', state['text'])
+
         self.proc.terminate()
         self.proc.wait(timeout=8)
         self.proc.stderr.close()
@@ -186,6 +187,33 @@ class BridgeIntegrationTests(unittest.TestCase):
         state = self.advance_to(state, 'Forest')
         self.assertIn('RestartRanger', state['text'])
 
+
+    def test_restart_recovers_stale_socket_without_replacing_live_service(self):
+        # A second bridge must not take over a socket owned by this process.
+        other = subprocess.run([str(RUNNER), str(ROOT / 'src/bridge.ts')], cwd=ROOT,
+                               env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(other.returncode, 0)
+        self.assertIn('already listening', other.stderr)
+        self.assertIn('session', self.send('open'))
+
+        # A hard kill leaves the socket behind on the persistent volume.
+        self.proc.kill()
+        self.proc.wait(timeout=5)
+        self.proc.stderr.close()
+        self.assertTrue(os.path.exists(self.socket))
+        self.proc = subprocess.Popen([str(RUNNER), str(ROOT / 'src/bridge.ts')], cwd=ROOT,
+                                     env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        for _ in range(150):
+            if self.proc.poll() is not None:
+                self.fail('Bridge failed to recover stale socket')
+            try:
+                response = self.send('open')
+                if 'session' in response:
+                    break
+            except (ConnectionRefusedError, FileNotFoundError):
+                time.sleep(0.1)
+        else:
+            self.fail('Bridge did not recover stale socket')
     def test_page_round_trip_and_socket_permissions(self):
         import stat
         self.assertEqual(stat.S_IMODE(os.stat(self.socket).st_mode), 0o600)

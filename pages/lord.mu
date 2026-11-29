@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Experimental NomadNet client for the local LoRD bridge.
 
-Version: 0.2
+Version: 0.3
 """
 import json
 import os
@@ -13,7 +13,7 @@ LIB = os.environ.get('RNS_APPS_LIB') or os.path.join(os.path.dirname(os.path.dir
 sys.path.insert(0, LIB)
 import rnsapps as ra  # noqa: E402
 
-VERSION = '0.2'
+VERSION = '0.3'
 SOCKET = os.environ.get('RNS_LORD_SOCKET', '/data/apps/rns-lord.sock')
 ANSI = re.compile(r'\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\)|.)')
 
@@ -52,7 +52,7 @@ def clean(text):
 
 def render():
     ident = ra.identity()
-    out = [ra.heading('Legend of the Red Dragon')]
+    out = [ra.heading('Legend of the Red Dragon'), 'Test game: characters may be reset.']
     if not ident:
         return '\n'.join(out + ['Identify to the node to play.', ra.nav()])
     op = ra.arg('op', 'open')

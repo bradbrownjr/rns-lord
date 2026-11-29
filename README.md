@@ -2,7 +2,7 @@
 
 An experimental NomadNet adapter for [LORD.ts](https://github.com/talisto/LORD.ts), a TypeScript port of Legend of the Red Dragon. The adapter includes code derived from LORD.ts and is licensed under GPL-3.0; see [LICENSE](LICENSE). The pinned upstream repository is a Git submodule in `vendor/lord-ts`; its own license and notices apply to that code and its assets.
 
-The project is a proof of concept. It is not deployed, and its original game assets and expansion modules have not been independently cleared for redistribution. See upstream's notices before publishing or distributing them.
+The project is an experimental test game. Characters may be reset as development continues. Its original game assets and expansion modules have not been independently cleared for redistribution; see upstream's notices.
 
 ## How it works
 
@@ -24,13 +24,19 @@ LORD_RUNTIME_DIR="$PWD/runtime" RNS_LORD_SOCKET="$PWD/runtime/bridge.sock" \
   vendor/lord-ts/node_modules/.bin/tsx src/bridge.ts
 ```
 
-The socket directory should be private to the service and the trusted page process. For a local page test, point `RNS_APPS_LIB` at the rns-apps `lib/` directory, set `RNS_APPS_DATA` to a temporary directory, `RNS_LORD_SOCKET` to the test socket, and `remote_identity` to a test identity. These overrides are for local testing; NomadNet does not pass them to its pages. Production needs a socket path accessible at `/data/apps/rns-lord.sock` and a service lifecycle, neither of which is installed by this prototype.
+The socket directory should be private to the service and the trusted page process. For a local page test, point `RNS_APPS_LIB` at the rns-apps `lib/` directory, set `RNS_APPS_DATA` to a temporary directory, `RNS_LORD_SOCKET` to the test socket, and `remote_identity` to a test identity. These overrides are for local testing; NomadNet does not pass them to its pages.
+
+## BBS test service
+
+The Dockerfile builds the pinned upstream source with Node 24 and runs the bridge separately from rns-apps. Mount a dedicated persistent directory at `/data`, set the container to run as an unprivileged user, and grant the trusted BBS page process access to `/data/bridge.sock`. On an rns-apps node, mount that directory at `/data/apps/rns-lord` and install `pages/lord.mu` separately at `/data/apps/rns-lord-page/lord.mu`; the rns-apps launcher calls that page. The directory containing the executable page must not be writable by the game container. Preserve `/data/state` across upgrades.
+
+Run the game container without network access, with a read-only root filesystem and no added capabilities. The pinned upstream dependencies have known advisories; the image removes the unused Handlebars dependency, but the remaining upstream dependency set has not been fully updated or audited for every gameplay path. This isolation limits the test service's access and is not a substitute for resolving the advisories. The socket is recovered after a crash only when no live service is listening.
 
 Run local page and bridge tests with `python3 -m unittest discover -s tests`. After installing the upstream dependencies, run `python3 tests/probe_igms.py` to check that each bundled expansion opens to a prompt. This probe is not a complete playthrough. The game engine and additional IGM tests are in the upstream submodule.
 
 ## Current limits
 
-Prompt links are used when the engine provides structured choices; otherwise the page accepts a command or a text field. Local tests cover character creation, fighting, reconnecting, simultaneous players, restart persistence, the lottery, and Aragorn's guessing game. An identified NomadNet client has also created a character and reached town through links and a text form on an isolated local node. All 12 bundled expansions have been checked through their first prompt, but their remaining paths have not been fully tested. MeshChat client testing and service installation remain to be done.
+Prompt links are used when the engine provides structured choices; otherwise the page accepts a command or a text field. Local tests cover character creation, fighting, reconnecting, simultaneous players, restart persistence, the lottery, and Aragorn's guessing game. An identified NomadNet client has also created a character and reached town through links and a text form on an isolated local node. All 12 bundled expansions have been checked through their first prompt, but their remaining paths have not been fully tested. MeshChat client testing remains to be done.
 
 Aragorn's timed wager is adapted for pages: players get 15 guesses without a countdown. A wager is deducted when the game begins and is lost if the player disconnects or the session expires. Felicity's Warrior's Revenge arcade game is unavailable because it requires continuous keyboard input and screen animation; the rest of the temple remains accessible.
 
