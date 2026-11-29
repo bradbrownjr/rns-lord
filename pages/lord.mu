@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Experimental NomadNet client for the local LoRD bridge.
 
-Version: 0.1
+Version: 0.2
 """
 import json
 import os
@@ -13,7 +13,7 @@ LIB = os.environ.get('RNS_APPS_LIB') or os.path.join(os.path.dirname(os.path.dir
 sys.path.insert(0, LIB)
 import rnsapps as ra  # noqa: E402
 
-VERSION = '0.1'
+VERSION = '0.2'
 SOCKET = os.environ.get('RNS_LORD_SOCKET', '/data/apps/rns-lord.sock')
 ANSI = re.compile(r'\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\)|.)')
 
@@ -80,16 +80,19 @@ def render():
     if pending:
         revision = state.get('revision', -1)
         session = state.get('session', '')
-        for opt in pending.get('options', [])[:24]:
+        options = pending.get('options', [])[:24]
+        has_continue = any(opt.get('key') in ('\r', 'any') for opt in options)
+        for opt in options:
             key = opt.get('key', '')
             label = opt.get('label', '')
             if isinstance(key, str) and isinstance(label, str) and key and len(key) <= 20:
                 choice = '__enter__' if key in ('\r', 'any') else ra.quote(key)
                 out.append(ra.link(label[:32], 'lord', op='step', rev=revision, sid=session, choice=choice))
-        out += ['', 'Command:', ra.input_field('answer', min(max(pending.get('max', 1), 1), 40)),
-                ra.submit('Send', 'lord', 'answer', op='step', rev=revision, sid=session)]
-        if pending.get('kind') == 'key':
-            out.append(ra.link('Continue / Enter', 'lord', op='step', rev=revision, sid=session, choice='__enter__'))
+        if not (pending.get('kind') == 'key' and len(options) == 1 and has_continue):
+            out += ['', 'Command:', ra.input_field('answer', min(max(pending.get('max', 1), 1), 40)),
+                    ra.submit('Send', 'lord', 'answer', op='step', rev=revision, sid=session)]
+            if pending.get('kind') == 'key' and not has_continue:
+                out.append(ra.link('Continue / Enter', 'lord', op='step', rev=revision, sid=session, choice='__enter__'))
     elif state.get('ended'):
         out.append(ra.link('Open game', 'lord'))
     else:

@@ -30,7 +30,7 @@ Run local page and bridge tests with `python3 -m unittest discover -s tests`. Af
 
 ## Current limits
 
-Prompt links are used when the engine provides structured choices; otherwise the page accepts a command or a text field. Local tests cover character creation, fighting, reconnecting, simultaneous players, restart persistence, the lottery, and Aragorn's guessing game. All 12 bundled expansions have been checked through their first prompt, but their remaining paths have not been fully tested. NomadNet and MeshChat client testing and service installation remain to be done.
+Prompt links are used when the engine provides structured choices; otherwise the page accepts a command or a text field. Local tests cover character creation, fighting, reconnecting, simultaneous players, restart persistence, the lottery, and Aragorn's guessing game. An identified NomadNet client has also created a character and reached town through links and a text form on an isolated local node. All 12 bundled expansions have been checked through their first prompt, but their remaining paths have not been fully tested. MeshChat client testing and service installation remain to be done.
 
 Aragorn's timed wager is adapted for pages: players get 15 guesses without a countdown. A wager is deducted when the game begins and is lost if the player disconnects or the session expires. Felicity's Warrior's Revenge arcade game is unavailable because it requires continuous keyboard input and screen animation; the rest of the temple remains accessible.
 

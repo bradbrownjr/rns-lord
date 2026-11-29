@@ -65,6 +65,8 @@ class PageTests(unittest.TestCase):
         out, _ = self.call(state, {'remote_identity': 'a' * 32})
         self.assertIn('choice=__enter__', out)
         self.assertNotIn('choice=any', out)
+        self.assertNotIn('Continue / Enter', out)
+        self.assertNotIn('Command:', out)
 
     def test_field_and_link_actions_forward_with_revision(self):
         identity = 'a' * 32
