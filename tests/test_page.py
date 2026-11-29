@@ -87,25 +87,25 @@ class PageTests(unittest.TestCase):
         self.assertEqual(req, {'op': 'open', 'identity': identity})
         self.assertNotIn('████', out)
         self.assertIn('Your turn:', out)
-        self.assertIn('Art: off -> on', out)
-        self.assertIn('Color: off -> on', out)
+        self.assertIn('Show artwork', out)
+        self.assertIn('Use color', out)
 
         art, req = self.call(state, {'remote_identity': identity, 'var_op': 'display',
                                      'var_setting': 'art', 'var_value': 'on'})
         self.assertEqual(req, {'op': 'open', 'identity': identity})
         self.assertIn('████ ART', art)
-        self.assertIn('Art: on -> off', art)
+        self.assertIn('Hide artwork', art)
         time.sleep(0.3)
         colored, _ = self.call(state, {'remote_identity': identity, 'var_op': 'display',
                                        'var_setting': 'color', 'var_value': 'on'})
         self.assertIn('`Fa00████ ART', colored)
-        self.assertIn('Color: on -> off', colored)
+        self.assertIn('Use monochrome', colored)
         self.assertIn('\\`test', colored)
         time.sleep(0.3)
         text_color, _ = self.call(state, {'remote_identity': identity, 'var_op': 'display',
                                           'var_setting': 'art', 'var_value': 'off'})
         self.assertNotIn('████', text_color)
-        self.assertIn('Color: on -> off', text_color)
+        self.assertIn('Use monochrome', text_color)
         self.assertIn('Yes', text_color)
 
     def test_display_preferences_are_per_identity(self):
@@ -114,7 +114,29 @@ class PageTests(unittest.TestCase):
         self.call(state, {'remote_identity': 'a' * 32, 'var_op': 'display',
                           'var_setting': 'color', 'var_value': 'on'})
         out, _ = self.call(state, {'remote_identity': 'b' * 32})
-        self.assertIn('Color: off -> on', out)
+        self.assertIn('Use color', out)
+
+    def test_menu_choices_are_links_in_the_original_text(self):
+        state = {'session': 'nonce', 'revision': 7,
+                 'text': 'Town\n(F)orest     (I)nn\nYour choice?',
+                 'pending': {'kind': 'key', 'max': 1,
+                             'options': [{'key': 'F', 'label': 'Forest'}, {'key': 'I', 'label': 'Inn'}]},
+                 'ended': False}
+        out, _ = self.call(state, {'remote_identity': 'a' * 32})
+        self.assertIn('`[(F)orest`:/page/lord.mu`op=step|rev=7|sid=nonce|choice=F]', out)
+        self.assertIn('`[(I)nn`:/page/lord.mu`op=step|rev=7|sid=nonce|choice=I]', out)
+        self.assertNotIn('`[Forest`:', out)
+        self.assertNotIn('Command:', out)
+        self.assertIn('Other command', out)
+
+    def test_other_command_expands_a_form_without_advancing_the_game(self):
+        state = {'session': 'nonce', 'revision': 7, 'text': '(F)orest',
+                 'pending': {'kind': 'key', 'max': 1, 'options': [{'key': 'F', 'label': 'Forest'}]},
+                 'ended': False}
+        out, req = self.call(state, {'remote_identity': 'a' * 32, 'var_op': 'command'})
+        self.assertEqual(req, {'op': 'open', 'identity': 'a' * 32})
+        self.assertIn('Command:', out)
+        self.assertIn('rev=7', out)
 
 
 if __name__ == '__main__':

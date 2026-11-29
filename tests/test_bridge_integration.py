@@ -225,14 +225,16 @@ class BridgeIntegrationTests(unittest.TestCase):
             return subprocess.check_output([str(ROOT / 'pages/lord.mu')], env=env, text=True, timeout=10)
         first = page()
         self.assertIn('Legend of the Red Dragon', first)
-        self.assertIn('Art: off -> on', first)
+        self.assertIn('Show artwork', first)
         self.assertNotIn('[Large artwork omitted.]', first)
         self.assertIn('Continue', first)
         token = re.search(r'sid=([0-9a-f]{32})', first).group(1)
         revision = re.search(r'rev=(\d+)', first).group(1)
         time.sleep(0.26)
         second = page(var_op='step', var_rev=revision, var_sid=token, var_choice='__enter__')
-        self.assertIn('Enter the Realm', second)
+        self.assertIn('(E)nter the realm of the Dragon', second)
+        self.assertIn('choice=E', second)
+        self.assertNotIn('Command:', second)
         self.assertNotIn('Something went wrong', second)
 
     def test_character_fight_reconnect_and_stale_action(self):

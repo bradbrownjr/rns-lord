@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Experimental NomadNet client for the local LoRD bridge.
 
-Version: 0.4
+Version: 0.5
 """
 import json
 import os
@@ -14,7 +14,7 @@ LIB = os.environ.get('RNS_APPS_LIB') or os.path.join(os.path.dirname(os.path.dir
 sys.path.insert(0, LIB)
 import rnsapps as ra  # noqa: E402
 
-VERSION = '0.4'
+VERSION = '0.5'
 SOCKET = os.environ.get('RNS_LORD_SOCKET', '/data/apps/rns-lord.sock')
 ANSI = re.compile(r'\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\)|.)')
 
@@ -132,38 +132,69 @@ def screen_cells(text):
     return rows
 
 
-def game_text(text, art=False, color=False):
-    """Render game output as escaped Micron; never center fixed-width art."""
-    lines = []
+def paint(cells, color):
+    """Escape text and translate supported ANSI colors to Micron."""
+    parts, active, chunk = ['`f`b'], (None, None), ''
+    for ch, fg, bg in cells:
+        style = (fg, bg) if color else (None, None)
+        if style != active:
+            if chunk: parts.append(ra.esc(chunk)); chunk = ''
+            if style[0] != active[0]: parts.append('`F' + PALETTE[style[0]] if style[0] is not None else '`f')
+            if style[1] != active[1]: parts.append('`B' + PALETTE[style[1]] if style[1] is not None else '`b')
+            active = style
+        chunk += ch
+    if chunk: parts.append(ra.esc(chunk))
+    parts.append('`f`b')
+    return ''.join(parts)
+
+
+def game_text(text, art=False, color=False, options=(), revision=-1, session=''):
+    """Render escaped output and turn original menu choices into page links."""
+    rows = []
+    keys = {opt['key'].upper(): opt['key'] for opt in options
+            if isinstance(opt.get('key'), str) and len(opt['key']) == 1 and opt['key'].isprintable()}
     for row in screen_cells(text):
         while row and row[-1][0] == ' ' and row[-1][2] is None:
             row.pop()
         graphic_count = sum(ch in ART_CHARS for ch, _, _ in row)
         if not art and graphic_count and (graphic_count >= 3 or not any(ch.isalnum() for ch, _, _ in row)):
             continue
-        if not color:
-            lines.append(''.join(ch for ch, _, _ in row))
+        plain = ''.join(ch for ch, _, _ in row)
+        matches = [match for match in re.finditer(r'\((.)\)(?=\S)', plain)
+                   if match.group(1).upper() in keys]
+        rows.append((row, plain, matches))
+    while rows and not rows[0][1].strip(): rows.pop(0)
+    while rows and not rows[-1][1].strip(): rows.pop()
+    if not rows: return '', set()
+
+    # Literal blocks preserve monochrome artwork when there are no links.
+    if not color and not any(matches for _, _, matches in rows):
+        lines = [plain for _, plain, _ in rows]
+        while sum(len(line) for line in lines) > 8000 and len(lines) > 1: lines.pop(0)
+        return ra.literal('\n'.join(lines)), set()
+
+    lines = []
+    for row, plain, matches in rows:
+        if not matches:
+            lines.append((paint(row, color), set()))
             continue
-        parts, active, chunk = ['`f`b'], (None, None), ''
-        for ch, fg, bg in row:
-            style = (fg, bg)
-            if style != active:
-                if chunk: parts.append(ra.esc(chunk)); chunk = ''
-                if fg != active[0]: parts.append('`F' + PALETTE[fg] if fg is not None else '`f')
-                if bg != active[1]: parts.append('`B' + PALETTE[bg] if bg is not None else '`b')
-                active = style
-            chunk += ch
-        if chunk: parts.append(ra.esc(chunk))
-        parts.append('`f`b')
-        lines.append(''.join(parts))
-    def blank(line):
-        return line == '`f`b`f`b' if color else not line.strip()
-    while lines and blank(lines[0]): lines.pop(0)
-    while lines and blank(lines[-1]): lines.pop()
-    # Retain the latest output if an upstream screen exceeds the page budget.
-    while sum(len(line) for line in lines) > 8000 and len(lines) > 1: lines.pop(0)
-    if not lines: return ''
-    return '\n'.join(lines) if color else ra.literal('\n'.join(lines))
+        parts, seen, cursor = [], set(), 0
+        for index, match in enumerate(matches):
+            if match.start() > cursor:
+                parts.append(paint(row[cursor:match.start()], color))
+            end = matches[index + 1].start() if index + 1 < len(matches) else len(row)
+            label_end = end
+            while label_end > match.end() and plain[label_end - 1] == ' ':
+                label_end -= 1
+            key = keys[match.group(1).upper()]
+            parts.append(ra.link(plain[match.start():label_end], 'lord', op='step', rev=revision,
+                                 sid=session, choice=ra.quote(key)))
+            if label_end < end: parts.append(paint(row[label_end:end], color))
+            seen.add(key.upper())
+            cursor = end
+        lines.append((''.join(parts), seen))
+    while sum(len(line) for line, _ in lines) > 8000 and len(lines) > 1: lines.pop(0)
+    return '\n'.join(line for line, _ in lines), set().union(*(seen for _, seen in lines))
 
 
 def render():
@@ -172,8 +203,9 @@ def render():
     if not ident:
         return '\n'.join(out + ['Identify to the node to play.', ra.nav()])
     op = ra.arg('op', 'open')
+    show_command = op == 'command'
     prefs = preferences(ident, ra.arg('setting') if op == 'display' else None, ra.arg('value'))
-    if op == 'display':
+    if op in ('display', 'command'):
         op = 'open'
     if op not in ('open', 'step', 'close'):
         op = 'open'
@@ -192,35 +224,39 @@ def render():
         out += [ra.color(state['error'], ra.C_WARN), '']
     if state.get('closed'):
         return '\n'.join(out + ['Session closed.', ra.link('Open game', 'lord'), ra.nav()])
-    text = game_text(state.get('text', ''), prefs['art'] == 'on', prefs['color'] == 'on')
+    pending = state.get('pending')
+    revision = state.get('revision', -1)
+    session = state.get('session', '')
+    options = (pending or {}).get('options', [])[:24]
+    inline_options = options if pending and pending.get('kind') == 'key' else []
+    text, used = game_text(state.get('text', ''), prefs['art'] == 'on', prefs['color'] == 'on',
+                           inline_options, revision, session)
     if text:
         out += [text, '']
-    pending = state.get('pending')
     if pending:
-        revision = state.get('revision', -1)
-        session = state.get('session', '')
-        options = pending.get('options', [])[:24]
         has_continue = any(opt.get('key') in ('\r', 'any') for opt in options)
         for opt in options:
             key = opt.get('key', '')
             label = opt.get('label', '')
-            if isinstance(key, str) and isinstance(label, str) and key and len(key) <= 20:
+            if isinstance(key, str) and isinstance(label, str) and key and len(key) <= 20 and key.upper() not in used:
                 choice = '__enter__' if key in ('\r', 'any') else ra.quote(key)
                 out.append(ra.link(label[:32], 'lord', op='step', rev=revision, sid=session, choice=choice))
-        if not (pending.get('kind') == 'key' and len(options) == 1 and has_continue):
+        if pending.get('kind') == 'line' or not options or show_command:
             out += ['', 'Command:', ra.input_field('answer', min(max(pending.get('max', 1), 1), 40)),
                     ra.submit('Send', 'lord', 'answer', op='step', rev=revision, sid=session)]
             if pending.get('kind') == 'key' and not has_continue:
                 out.append(ra.link('Continue / Enter', 'lord', op='step', rev=revision, sid=session, choice='__enter__'))
+        elif pending.get('kind') == 'key' and not (len(options) == 1 and has_continue):
+            out.append(ra.link('Other command', 'lord', op='command'))
     elif state.get('ended'):
         out.append(ra.link('Open game', 'lord'))
     else:
         out += ['The game is loading.', ra.link('Refresh', 'lord')]
     out += ['', ra.link('Leave game', 'lord', op='close', sid=state.get('session', '')), '',
             'Display:',
-            ra.link('Art: ' + ('on -> off' if prefs['art'] == 'on' else 'off -> on'), 'lord',
+            ra.link('Hide artwork' if prefs['art'] == 'on' else 'Show artwork', 'lord',
                     op='display', setting='art', value='off' if prefs['art'] == 'on' else 'on'),
-            ra.link('Color: ' + ('on -> off' if prefs['color'] == 'on' else 'off -> on'), 'lord',
+            ra.link('Use monochrome' if prefs['color'] == 'on' else 'Use color', 'lord',
                     op='display', setting='color', value='off' if prefs['color'] == 'on' else 'on')]
     return '\n'.join(out + [ra.nav()])
 
