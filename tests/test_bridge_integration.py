@@ -228,14 +228,12 @@ class BridgeIntegrationTests(unittest.TestCase):
         self.assertIn('Hide artwork', first)
         self.assertIn('Use monochrome', first)
         self.assertNotIn('[Large artwork omitted.]', first)
-        self.assertIn('Continue', first)
-        token = re.search(r'sid=([0-9a-f]{32})', first).group(1)
-        revision = re.search(r'rev=(\d+)', first).group(1)
-        time.sleep(0.26)
-        second = page(var_op='step', var_rev=revision, var_sid=token, var_choice='__enter__')
+        self.assertIn('Enter / resume game', first)
+        second = page(var_op='play')
         self.assertIn('(E)nter the realm of the Dragon', second)
         self.assertIn('choice=E', second)
         self.assertNotIn('Command:', second)
+        self.assertNotIn('<more>', second.lower())
         self.assertNotIn('Something went wrong', second)
 
     def test_character_fight_reconnect_and_stale_action(self):

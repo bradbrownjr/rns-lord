@@ -39,7 +39,10 @@ class PageTests(unittest.TestCase):
                     conn.sendall(json.dumps(payload).encode() + b'\n')
         thread = threading.Thread(target=serve, daemon=True)
         thread.start()
-        result = subprocess.run([str(ROOT / 'pages/lord.mu')], env={**self.env, **extra},
+        env = {**self.env, 'var_op': 'play', **extra}
+        if env.get('var_op') == 'display' and 'var_where' not in env:
+            env['var_where'] = 'game'
+        result = subprocess.run([str(ROOT / 'pages/lord.mu')], env=env,
                                 capture_output=True, text=True, timeout=8, check=True)
         thread.join(timeout=3)
         self.assertFalse(thread.is_alive())
@@ -49,6 +52,21 @@ class PageTests(unittest.TestCase):
     def test_guest_cannot_start_game(self):
         out = subprocess.check_output([str(ROOT / 'pages/lord.mu')], env=self.env, text=True)
         self.assertIn('Identify to the node to play', out)
+        self.assertFalse(os.path.exists(self.socket_path))
+
+    def test_landing_and_display_changes_do_not_open_a_game_session(self):
+        env = {**self.env, 'remote_identity': 'a' * 32}
+        first = subprocess.check_output([str(ROOT / 'pages/lord.mu')], env=env, text=True)
+        self.assertIn('Enter / resume game', first)
+        self.assertIn('Hide artwork', first)
+        self.assertIn('Use monochrome', first)
+        self.assertIn('`Ff87', first)
+        self.assertFalse(os.path.exists(self.socket_path))
+        changed = subprocess.check_output([str(ROOT / 'pages/lord.mu')], env={**env,
+            'var_op': 'display', 'var_where': 'home', 'var_setting': 'art', 'var_value': 'off'}, text=True)
+        self.assertIn('Show artwork', changed)
+        self.assertIn('Use monochrome', changed)
+        self.assertNotIn('`Ff87', changed)
         self.assertFalse(os.path.exists(self.socket_path))
 
     def test_only_verified_identity_is_forwarded(self):
@@ -69,6 +87,16 @@ class PageTests(unittest.TestCase):
         self.assertNotIn('choice=any', out)
         self.assertNotIn('Continue / Enter', out)
         self.assertNotIn('Command:', out)
+
+    def test_resume_keeps_an_existing_continue_prompt(self):
+        state = {'session': 'nonce', 'revision': 8, 'text': 'A story event\n<more>',
+                 'pending': {'kind': 'key', 'max': 1, 'options': [{'key': '\r', 'label': 'Continue'}]},
+                 'ended': False}
+        out, req = self.call(state, {'remote_identity': 'a' * 32})
+        self.assertEqual(req, {'op': 'open', 'identity': 'a' * 32})
+        self.assertIn('A story event', out)
+        self.assertIn('Continue', out)
+        self.assertNotIn('<more>', out.lower())
 
     def test_field_and_link_actions_forward_with_revision(self):
         identity = 'a' * 32

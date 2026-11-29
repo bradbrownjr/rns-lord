@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Experimental NomadNet client for the local LoRD bridge.
 
-Version: 0.6
+Version: 0.7
 """
 import json
 import os
@@ -14,7 +14,7 @@ LIB = os.environ.get('RNS_APPS_LIB') or os.path.join(os.path.dirname(os.path.dir
 sys.path.insert(0, LIB)
 import rnsapps as ra  # noqa: E402
 
-VERSION = '0.6'
+VERSION = '0.7'
 SOCKET = os.environ.get('RNS_LORD_SOCKET', '/data/apps/rns-lord.sock')
 ANSI = re.compile(r'\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\)|.)')
 
@@ -42,6 +42,13 @@ PALETTE = ('000', 'a00', '0a0', 'aa0', '00a', 'a0a', '0aa', 'aaa',
 ART_CHARS = frozenset('█▓▒░▀▄■▌▐│─┌┐└┘├┤┬┴┼')
 CSI = re.compile(r'\x1b\[([0-9;?]*)([ -/]*)([@-~])')
 PREFS_FILE = 'lord_display.json'
+DRAGON = r"""       /\             /\
+      /  \   /\      /  \
+     / /\ \_/  \____/ /\ \
+    /_/  \  _  _    /_/  \_\
+          ( o  o )
+           \  ^ /
+            \__/"""
 
 
 def preferences(ident, change=None, value=None):
@@ -160,6 +167,8 @@ def game_text(text, art=False, color=False, options=(), revision=-1, session='')
         if not art and graphic_count and (graphic_count >= 3 or not any(ch.isalnum() for ch, _, _ in row)):
             continue
         plain = ''.join(ch for ch, _, _ in row)
+        if plain.strip().lower() == '<more>' and any(opt.get('key') in ('\r', 'any') for opt in options):
+            continue
         matches = [match for match in re.finditer(r'\((.)\)(?=\S)', plain)
                    if match.group(1).upper() in keys]
         rows.append((row, plain, matches))
@@ -197,15 +206,61 @@ def game_text(text, art=False, color=False, options=(), revision=-1, session='')
     return '\n'.join(line for line, _ in lines), set().union(*(seen for _, seen in lines))
 
 
+def display_links(prefs, where):
+    return ['Display:',
+            ra.link('Hide artwork' if prefs['art'] == 'on' else 'Show artwork', 'lord',
+                    op='display', where=where, setting='art', value='off' if prefs['art'] == 'on' else 'on'),
+            ra.link('Use monochrome' if prefs['color'] == 'on' else 'Use color', 'lord',
+                    op='display', where=where, setting='color', value='off' if prefs['color'] == 'on' else 'on')]
+
+
+def landing(prefs):
+    out = [ra.heading('Legend of the Red Dragon')]
+    if prefs['art'] == 'on':
+        if prefs['color'] == 'on':
+            colors = ('f87', 'f87', 'fb5', 'fb5', 'f77', 'f77', 'fb5')
+            out += ['', '\n'.join(ra.color(line, colors[i]) for i, line in enumerate(DRAGON.splitlines()))]
+        else:
+            out += ['', ra.literal(DRAGON)]
+    out += ['', 'A BBS door game of dragons,', 'adventure, and other players.',
+            'Test game: characters may be reset.', '',
+            ra.link('Enter / resume game', 'lord', op='play'), '']
+    out += display_links(prefs, 'home')
+    return '\n'.join(out + [ra.nav()])
+
+
+def skip_initial_screens(ident, state):
+    """Skip the engine's terminal title only for an untouched new session."""
+    pending = state.get('pending') or {}
+    opts = pending.get('options') or []
+    if state.get('revision') != 1 or len(opts) != 1 or opts[0].get('key') not in ('\r', 'any'):
+        return state
+    for _ in range(12):
+        pending = state.get('pending') or {}
+        opts = pending.get('options') or []
+        if len(opts) != 1 or opts[0].get('key') not in ('\r', 'any'):
+            break
+        time.sleep(0.3)  # Respect the bridge's per-identity action limit.
+        next_state = request({'op': 'step', 'identity': ident, 'session': state.get('session', ''),
+                              'revision': state.get('revision', -1), 'input': '\r'})
+        if next_state.get('error'):
+            return next_state
+        state = next_state
+    return state
+
+
 def render():
     ident = ra.identity()
     out = [ra.heading('Legend of the Red Dragon'), 'Test game: characters may be reset.']
     if not ident:
         return '\n'.join(out + ['Identify to the node to play.', ra.nav()])
-    op = ra.arg('op', 'open')
+    op = ra.arg('op', 'home')
     show_command = op == 'command'
     prefs = preferences(ident, ra.arg('setting') if op == 'display' else None, ra.arg('value'))
-    if op in ('display', 'command'):
+    if op == 'home' or (op == 'display' and ra.arg('where') != 'game'):
+        return landing(prefs)
+    playing = op == 'play'
+    if op in ('display', 'command', 'play'):
         op = 'open'
     if op not in ('open', 'step', 'close'):
         op = 'open'
@@ -218,12 +273,14 @@ def render():
         payload['revision'] = ra.int_var('rev', -1)
     try:
         state = request(payload)
+        if playing:
+            state = skip_initial_screens(ident, state)
     except (OSError, ValueError, json.JSONDecodeError):
         return '\n'.join(out + [ra.color('The game service is unavailable. Try again later.', ra.C_WARN), ra.nav()])
     if state.get('error'):
         out += [ra.color(state['error'], ra.C_WARN), '']
     if state.get('closed'):
-        return '\n'.join(out + ['Session closed.', ra.link('Open game', 'lord'), ra.nav()])
+        return '\n'.join(out + ['Session closed.', ra.link('Game menu', 'lord'), ra.nav()])
     pending = state.get('pending')
     revision = state.get('revision', -1)
     session = state.get('session', '')
@@ -249,15 +306,11 @@ def render():
         elif pending.get('kind') == 'key' and not (len(options) == 1 and has_continue):
             out.append(ra.link('Other command', 'lord', op='command'))
     elif state.get('ended'):
-        out.append(ra.link('Open game', 'lord'))
+        out.append(ra.link('Game menu', 'lord'))
     else:
-        out += ['The game is loading.', ra.link('Refresh', 'lord')]
-    out += ['', ra.link('Leave game', 'lord', op='close', sid=state.get('session', '')), '',
-            'Display:',
-            ra.link('Hide artwork' if prefs['art'] == 'on' else 'Show artwork', 'lord',
-                    op='display', setting='art', value='off' if prefs['art'] == 'on' else 'on'),
-            ra.link('Use monochrome' if prefs['color'] == 'on' else 'Use color', 'lord',
-                    op='display', setting='color', value='off' if prefs['color'] == 'on' else 'on')]
+        out += ['The game is loading.', ra.link('Refresh', 'lord', op='play')]
+    out += ['', ra.link('Leave game', 'lord', op='close', sid=state.get('session', '')), '']
+    out += display_links(prefs, 'game')
     return '\n'.join(out + [ra.nav()])
 
 
