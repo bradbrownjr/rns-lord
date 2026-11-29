@@ -32,6 +32,12 @@ The Dockerfile builds the pinned upstream source with Node 24 and runs the bridg
 
 Run the game container without network access, with a read-only root filesystem and no added capabilities. The pinned upstream dependencies have known advisories; the image removes the unused Handlebars dependency, but the remaining upstream dependency set has not been fully updated or audited for every gameplay path. This isolation limits the test service's access and is not a substitute for resolving the advisories. The socket is recovered after a crash only when no live service is listening.
 
+For an Unraid host using the standard rns-apps paths, initialize the submodule,
+then run `RNS_LORD_HOST=root@<host> ./deploy.sh`. The script builds before it
+replaces any existing LoRD container and preserves game state. Deploy the
+sister rns-apps repository separately to install its launcher and menu entry.
+Verify both the service logs and an identified page request over Reticulum.
+
 Run local page and bridge tests with `python3 -m unittest discover -s tests`. After installing the upstream dependencies, run `python3 tests/probe_igms.py` to check that each bundled expansion opens to a prompt. This probe is not a complete playthrough. The game engine and additional IGM tests are in the upstream submodule.
 
 ## Current limits
