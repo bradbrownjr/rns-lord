@@ -61,12 +61,14 @@ class PageTests(unittest.TestCase):
         self.assertIn('Hide artwork', first)
         self.assertIn('Use monochrome', first)
         self.assertIn('`Ff87', first)
+        self.assertIn('|_____|', first)
         self.assertFalse(os.path.exists(self.socket_path))
         changed = subprocess.check_output([str(ROOT / 'pages/lord.mu')], env={**env,
             'var_op': 'display', 'var_where': 'home', 'var_setting': 'art', 'var_value': 'off'}, text=True)
         self.assertIn('Show artwork', changed)
         self.assertIn('Use monochrome', changed)
         self.assertNotIn('`Ff87', changed)
+        self.assertNotIn('|_____|', changed)
         self.assertFalse(os.path.exists(self.socket_path))
 
     def test_only_verified_identity_is_forwarded(self):

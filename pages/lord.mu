@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Experimental NomadNet client for the local LoRD bridge.
 
-Version: 0.7
+Version: 0.8
 """
 import json
 import os
@@ -14,7 +14,7 @@ LIB = os.environ.get('RNS_APPS_LIB') or os.path.join(os.path.dirname(os.path.dir
 sys.path.insert(0, LIB)
 import rnsapps as ra  # noqa: E402
 
-VERSION = '0.7'
+VERSION = '0.8'
 SOCKET = os.environ.get('RNS_LORD_SOCKET', '/data/apps/rns-lord.sock')
 ANSI = re.compile(r'\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\)|.)')
 
@@ -42,13 +42,11 @@ PALETTE = ('000', 'a00', '0a0', 'aa0', '00a', 'a0a', '0aa', 'aaa',
 ART_CHARS = frozenset('█▓▒░▀▄■▌▐│─┌┐└┘├┤┬┴┼')
 CSI = re.compile(r'\x1b\[([0-9;?]*)([ -/]*)([@-~])')
 PREFS_FILE = 'lord_display.json'
-DRAGON = r"""       /\             /\
-      /  \   /\      /  \
-     / /\ \_/  \____/ /\ \
-    /_/  \  _  _    /_/  \_\
-          ( o  o )
-           \  ^ /
-            \__/"""
+LOGO = r""" _       ___   ____  ____
+| |     / _ \ |  _ \|  _ \
+| |    | | | || |_) | | | |
+| |___ | |_| ||  _ <| |_| |
+|_____| \___/ |_| \_\____/"""
 
 
 def preferences(ident, change=None, value=None):
@@ -179,7 +177,8 @@ def game_text(text, art=False, color=False, options=(), revision=-1, session='')
     # Literal blocks preserve monochrome artwork when there are no links.
     if not color and not any(matches for _, _, matches in rows):
         lines = [plain for _, plain, _ in rows]
-        while sum(len(line) for line in lines) > 8000 and len(lines) > 1: lines.pop(0)
+        limit = 22000 if art else 8000
+        while sum(len(line) for line in lines) > limit and len(lines) > 1: lines.pop(0)
         return ra.literal('\n'.join(lines)), set()
 
     lines = []
@@ -202,7 +201,8 @@ def game_text(text, art=False, color=False, options=(), revision=-1, session='')
             seen.add(key.upper())
             cursor = end
         lines.append((''.join(parts), seen))
-    while sum(len(line) for line, _ in lines) > 8000 and len(lines) > 1: lines.pop(0)
+    limit = 22000 if art else 8000
+    while sum(len(line) for line, _ in lines) > limit and len(lines) > 1: lines.pop(0)
     return '\n'.join(line for line, _ in lines), set().union(*(seen for _, seen in lines))
 
 
@@ -218,10 +218,10 @@ def landing(prefs):
     out = [ra.heading('Legend of the Red Dragon')]
     if prefs['art'] == 'on':
         if prefs['color'] == 'on':
-            colors = ('f87', 'f87', 'fb5', 'fb5', 'f77', 'f77', 'fb5')
-            out += ['', '\n'.join(ra.color(line, colors[i]) for i, line in enumerate(DRAGON.splitlines()))]
+            colors = ('f87', 'f87', 'fb5', 'f77', 'fb5')
+            out += ['', '\n'.join(ra.color(line, colors[i]) for i, line in enumerate(LOGO.splitlines()))]
         else:
-            out += ['', ra.literal(DRAGON)]
+            out += ['', ra.literal(LOGO)]
     out += ['', 'A BBS door game of dragons,', 'adventure, and other players.',
             'Test game: characters may be reset.', '',
             ra.link('Enter / resume game', 'lord', op='play'), '']
@@ -273,7 +273,7 @@ def render():
         payload['revision'] = ra.int_var('rev', -1)
     try:
         state = request(payload)
-        if playing:
+        if playing and prefs['art'] != 'on':
             state = skip_initial_screens(ident, state)
     except (OSError, ValueError, json.JSONDecodeError):
         return '\n'.join(out + [ra.color('The game service is unavailable. Try again later.', ra.C_WARN), ra.nav()])
