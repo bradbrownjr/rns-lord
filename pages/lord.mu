@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
 """Experimental NomadNet client for the local LoRD bridge.
 
-Version: 0.3
+Version: 0.4
 """
 import json
 import os
 import re
 import socket
 import sys
+import time
 
 LIB = os.environ.get('RNS_APPS_LIB') or os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), 'lib')
 sys.path.insert(0, LIB)
 import rnsapps as ra  # noqa: E402
 
-VERSION = '0.3'
+VERSION = '0.4'
 SOCKET = os.environ.get('RNS_LORD_SOCKET', '/data/apps/rns-lord.sock')
 ANSI = re.compile(r'\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\)|.)')
 
@@ -35,19 +36,134 @@ def request(payload):
     return json.loads(bytes(result).split(b'\n', 1)[0])
 
 
-def clean(text):
-    text = ANSI.sub('', str(text)).replace('\r\n', '\n').replace('\r', '\n')
-    text = ''.join(ch for ch in text if ch == '\n' or ch == '\t' or ord(ch) >= 32)
-    lines, skipped = [], False
-    for line in text.split('\n'):
-        if len(line) > 32 and sum(ch in '█▓▒░▀▄■▌▐' for ch in line) >= 4:
-            if not skipped:
-                lines.append('[Large artwork omitted.]')
-            skipped = True
-        else:
-            lines.append(line)
-            skipped = False
-    return '\n'.join(lines)[-3500:]
+# ANSI's eight normal and bright colors, translated to Micron's RGB palette.
+PALETTE = ('000', 'a00', '0a0', 'aa0', '00a', 'a0a', '0aa', 'aaa',
+           '555', 'f55', '5f5', 'ff5', '55f', 'f5f', '5ff', 'fff')
+ART_CHARS = frozenset('█▓▒░▀▄■▌▐│─┌┐└┘├┤┬┴┼')
+CSI = re.compile(r'\x1b\[([0-9;?]*)([ -/]*)([@-~])')
+PREFS_FILE = 'lord_display.json'
+
+
+def preferences(ident, change=None, value=None):
+    """Store display choices per verified account without advancing the game."""
+    path = ra.data_path(PREFS_FILE)
+    with ra.locked('lord_display'):
+        prefs = ra.load_json(path, {})
+        if not isinstance(prefs, dict):
+            prefs = {}
+        current = prefs.get(ident, {})
+        if not isinstance(current, dict):
+            current = {}
+        if change in ('art', 'color') and value in ('on', 'off'):
+            now = time.time()
+            if now - current.get('updated', 0) >= 0.25:
+                current[change] = value
+                current['updated'] = now
+                prefs[ident] = current
+                ra.save_json(path, prefs)
+        return {'art': current.get('art', 'off'), 'color': current.get('color', 'off')}
+
+
+def screen_cells(text):
+    """Render common ANSI screen commands into bounded rows of character cells."""
+    rows = [[]]
+    x = y = 0
+    fg = bg = None
+    bright = False
+    text = str(text)[-12000:]
+
+    def params(raw):
+        if '?' in raw:
+            return []
+        try:
+            return [int(item) if item else 0 for item in raw.split(';')]
+        except ValueError:
+            return []
+
+    i = 0
+    while i < len(text):
+        char = text[i]
+        if char == '\x1b':
+            match = CSI.match(text, i)
+            if match:
+                nums, _, cmd = match.groups()
+                values = params(nums)
+                n = (values[0] if values else 0) or 1
+                if cmd == 'm':
+                    for code in (values or [0]):
+                        if code == 0: fg, bg, bright = None, None, False
+                        elif code == 1: bright = True
+                        elif code == 22: bright = False
+                        elif 30 <= code <= 37: fg = code - 30
+                        elif code == 39: fg = None
+                        elif 40 <= code <= 47: bg = code - 40
+                        elif code == 49: bg = None
+                        elif 90 <= code <= 97: fg = code - 90 + 8
+                        elif 100 <= code <= 107: bg = code - 100 + 8
+                elif cmd == 'C': x = min(119, x + n)
+                elif cmd == 'D': x = max(0, x - n)
+                elif cmd == 'A': y = max(0, y - n)
+                elif cmd == 'B': y = min(159, y + n)
+                elif cmd in ('H', 'f'):
+                    y = min(159, max(0, ((values[0] if values else 0) or 1) - 1))
+                    x = min(119, max(0, ((values[1] if len(values) > 1 else 0) or 1) - 1))
+                elif cmd == 'J' and values and values[0] == 2:
+                    rows, x, y = [[]], 0, 0
+                elif cmd == 'K' and y < len(rows):
+                    rows[y] = rows[y][:x]
+                i = match.end()
+                continue
+            # Discard unsupported escape controls, including OSC sequences.
+            match = ANSI.match(text, i)
+            i = match.end() if match else i + 1
+            continue
+        if char == '\r': x = 0
+        elif char == '\n': y, x = min(159, y + 1), 0
+        elif char == '\b': x = max(0, x - 1)
+        elif char == '\t': x = min(119, (x // 8 + 1) * 8)
+        elif ord(char) >= 32 and ord(char) != 127:
+            while len(rows) <= y: rows.append([])
+            row = rows[y]
+            while len(row) <= x: row.append((' ', None, None))
+            color = fg + 8 if fg is not None and fg < 8 and bright else fg
+            row[x] = (char, color, bg)
+            x = min(119, x + 1)
+        i += 1
+    return rows
+
+
+def game_text(text, art=False, color=False):
+    """Render game output as escaped Micron; never center fixed-width art."""
+    lines = []
+    for row in screen_cells(text):
+        while row and row[-1][0] == ' ' and row[-1][2] is None:
+            row.pop()
+        graphic_count = sum(ch in ART_CHARS for ch, _, _ in row)
+        if not art and graphic_count and (graphic_count >= 3 or not any(ch.isalnum() for ch, _, _ in row)):
+            continue
+        if not color:
+            lines.append(''.join(ch for ch, _, _ in row))
+            continue
+        parts, active, chunk = ['`f`b'], (None, None), ''
+        for ch, fg, bg in row:
+            style = (fg, bg)
+            if style != active:
+                if chunk: parts.append(ra.esc(chunk)); chunk = ''
+                if fg != active[0]: parts.append('`F' + PALETTE[fg] if fg is not None else '`f')
+                if bg != active[1]: parts.append('`B' + PALETTE[bg] if bg is not None else '`b')
+                active = style
+            chunk += ch
+        if chunk: parts.append(ra.esc(chunk))
+        parts.append('`f`b')
+        lines.append(''.join(parts))
+    def blank(line):
+        return line == '`f`b`f`b' if color else not line.strip()
+    while lines and blank(lines[0]): lines.pop(0)
+    while lines and blank(lines[-1]): lines.pop()
+    # Retain the latest output if an upstream screen exceeds the page budget.
+    while sum(len(line) for line in lines) > 8000 and len(lines) > 1: lines.pop(0)
+    if not lines: return ''
+    return '\n'.join(lines) if color else ra.literal('\n'.join(lines))
 
 
 def render():
@@ -56,6 +172,9 @@ def render():
     if not ident:
         return '\n'.join(out + ['Identify to the node to play.', ra.nav()])
     op = ra.arg('op', 'open')
+    prefs = preferences(ident, ra.arg('setting') if op == 'display' else None, ra.arg('value'))
+    if op == 'display':
+        op = 'open'
     if op not in ('open', 'step', 'close'):
         op = 'open'
     payload = {'op': op, 'identity': ident}
@@ -73,9 +192,9 @@ def render():
         out += [ra.color(state['error'], ra.C_WARN), '']
     if state.get('closed'):
         return '\n'.join(out + ['Session closed.', ra.link('Open game', 'lord'), ra.nav()])
-    text = clean(state.get('text', ''))
+    text = game_text(state.get('text', ''), prefs['art'] == 'on', prefs['color'] == 'on')
     if text:
-        out += [ra.literal(text), '']
+        out += [text, '']
     pending = state.get('pending')
     if pending:
         revision = state.get('revision', -1)
@@ -97,7 +216,12 @@ def render():
         out.append(ra.link('Open game', 'lord'))
     else:
         out += ['The game is loading.', ra.link('Refresh', 'lord')]
-    out += ['', ra.link('Leave game', 'lord', op='close', sid=state.get('session', ''))]
+    out += ['', ra.link('Leave game', 'lord', op='close', sid=state.get('session', '')), '',
+            'Display:',
+            ra.link('Art: ' + ('on -> off' if prefs['art'] == 'on' else 'off -> on'), 'lord',
+                    op='display', setting='art', value='off' if prefs['art'] == 'on' else 'on'),
+            ra.link('Color: ' + ('on -> off' if prefs['color'] == 'on' else 'off -> on'), 'lord',
+                    op='display', setting='color', value='off' if prefs['color'] == 'on' else 'on')]
     return '\n'.join(out + [ra.nav()])
 
 

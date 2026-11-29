@@ -5,6 +5,7 @@ import socket
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -42,6 +43,7 @@ class PageTests(unittest.TestCase):
                                 capture_output=True, text=True, timeout=8, check=True)
         thread.join(timeout=3)
         self.assertFalse(thread.is_alive())
+        os.unlink(self.socket_path)
         return result.stdout, received[0]
 
     def test_guest_cannot_start_game(self):
@@ -74,6 +76,45 @@ class PageTests(unittest.TestCase):
         _, req = self.call(state, {'remote_identity': identity, 'var_op': 'step',
                                   'var_rev': '7', 'var_sid': 'nonce', 'field_answer': 'X'})
         self.assertEqual(req, {'op': 'step', 'identity': identity, 'input': 'X', 'revision': 7, 'session': 'nonce'})
+
+    def test_display_preferences_keep_the_game_prompt_and_support_all_modes(self):
+        identity = 'a' * 32
+        state = {'session': 'nonce', 'revision': 7,
+                 'text': '\x1b[31m████ ART\x1b[0m\r\nYour turn: \\ `test',
+                 'pending': {'kind': 'key', 'max': 1, 'options': [{'key': 'Y', 'label': 'Yes'}]},
+                 'ended': False}
+        out, req = self.call(state, {'remote_identity': identity})
+        self.assertEqual(req, {'op': 'open', 'identity': identity})
+        self.assertNotIn('████', out)
+        self.assertIn('Your turn:', out)
+        self.assertIn('Art: off -> on', out)
+        self.assertIn('Color: off -> on', out)
+
+        art, req = self.call(state, {'remote_identity': identity, 'var_op': 'display',
+                                     'var_setting': 'art', 'var_value': 'on'})
+        self.assertEqual(req, {'op': 'open', 'identity': identity})
+        self.assertIn('████ ART', art)
+        self.assertIn('Art: on -> off', art)
+        time.sleep(0.3)
+        colored, _ = self.call(state, {'remote_identity': identity, 'var_op': 'display',
+                                       'var_setting': 'color', 'var_value': 'on'})
+        self.assertIn('`Fa00████ ART', colored)
+        self.assertIn('Color: on -> off', colored)
+        self.assertIn('\\`test', colored)
+        time.sleep(0.3)
+        text_color, _ = self.call(state, {'remote_identity': identity, 'var_op': 'display',
+                                          'var_setting': 'art', 'var_value': 'off'})
+        self.assertNotIn('████', text_color)
+        self.assertIn('Color: on -> off', text_color)
+        self.assertIn('Yes', text_color)
+
+    def test_display_preferences_are_per_identity(self):
+        state = {'session': 'nonce', 'revision': 1, 'text': 'Hi',
+                 'pending': {'kind': 'key', 'max': 1, 'options': []}, 'ended': False}
+        self.call(state, {'remote_identity': 'a' * 32, 'var_op': 'display',
+                          'var_setting': 'color', 'var_value': 'on'})
+        out, _ = self.call(state, {'remote_identity': 'b' * 32})
+        self.assertIn('Color: off -> on', out)
 
 
 if __name__ == '__main__':
