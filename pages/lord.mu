@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Experimental NomadNet client for the local LoRD bridge.
 
-Version: 0.5
+Version: 0.6
 """
 import json
 import os
@@ -14,7 +14,7 @@ LIB = os.environ.get('RNS_APPS_LIB') or os.path.join(os.path.dirname(os.path.dir
 sys.path.insert(0, LIB)
 import rnsapps as ra  # noqa: E402
 
-VERSION = '0.5'
+VERSION = '0.6'
 SOCKET = os.environ.get('RNS_LORD_SOCKET', '/data/apps/rns-lord.sock')
 ANSI = re.compile(r'\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\)|.)')
 
@@ -61,7 +61,7 @@ def preferences(ident, change=None, value=None):
                 current['updated'] = now
                 prefs[ident] = current
                 ra.save_json(path, prefs)
-        return {'art': current.get('art', 'off'), 'color': current.get('color', 'off')}
+        return {'art': current.get('art', 'on'), 'color': current.get('color', 'on')}
 
 
 def screen_cells(text):

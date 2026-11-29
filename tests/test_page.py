@@ -57,7 +57,7 @@ class PageTests(unittest.TestCase):
                  'options': [{'key': 'E', 'label': 'Enter'}]}, 'ended': False}
         out, req = self.call(state, {'remote_identity': identity, 'var_identity': 'b' * 32})
         self.assertEqual(req, {'op': 'open', 'identity': identity})
-        self.assertIn('`=\nRoom \'Ffff\n`=', out)
+        self.assertIn('Room \\`Ffff', out)
         self.assertIn('Enter', out)
         self.assertIn('rev=7', out)
 
@@ -85,36 +85,43 @@ class PageTests(unittest.TestCase):
                  'ended': False}
         out, req = self.call(state, {'remote_identity': identity})
         self.assertEqual(req, {'op': 'open', 'identity': identity})
-        self.assertNotIn('████', out)
+        self.assertIn('`Fa00████ ART', out)
         self.assertIn('Your turn:', out)
-        self.assertIn('Show artwork', out)
-        self.assertIn('Use color', out)
+        self.assertIn('Hide artwork', out)
+        self.assertIn('Use monochrome', out)
 
-        art, req = self.call(state, {'remote_identity': identity, 'var_op': 'display',
-                                     'var_setting': 'art', 'var_value': 'on'})
+        text_color, req = self.call(state, {'remote_identity': identity, 'var_op': 'display',
+                                            'var_setting': 'art', 'var_value': 'off'})
         self.assertEqual(req, {'op': 'open', 'identity': identity})
-        self.assertIn('████ ART', art)
-        self.assertIn('Hide artwork', art)
+        self.assertNotIn('████', text_color)
+        self.assertIn('Show artwork', text_color)
+        self.assertIn('Use monochrome', text_color)
+        time.sleep(0.3)
+        text_mono, _ = self.call(state, {'remote_identity': identity, 'var_op': 'display',
+                                         'var_setting': 'color', 'var_value': 'off'})
+        self.assertNotIn('████', text_mono)
+        self.assertIn('Use color', text_mono)
+        time.sleep(0.3)
+        art_mono, _ = self.call(state, {'remote_identity': identity, 'var_op': 'display',
+                                        'var_setting': 'art', 'var_value': 'on'})
+        self.assertIn('████ ART', art_mono)
+        self.assertIn('Hide artwork', art_mono)
+        self.assertIn('Use color', art_mono)
         time.sleep(0.3)
         colored, _ = self.call(state, {'remote_identity': identity, 'var_op': 'display',
                                        'var_setting': 'color', 'var_value': 'on'})
         self.assertIn('`Fa00████ ART', colored)
         self.assertIn('Use monochrome', colored)
         self.assertIn('\\`test', colored)
-        time.sleep(0.3)
-        text_color, _ = self.call(state, {'remote_identity': identity, 'var_op': 'display',
-                                          'var_setting': 'art', 'var_value': 'off'})
-        self.assertNotIn('████', text_color)
-        self.assertIn('Use monochrome', text_color)
-        self.assertIn('Yes', text_color)
+        self.assertIn('Yes', colored)
 
     def test_display_preferences_are_per_identity(self):
         state = {'session': 'nonce', 'revision': 1, 'text': 'Hi',
                  'pending': {'kind': 'key', 'max': 1, 'options': []}, 'ended': False}
         self.call(state, {'remote_identity': 'a' * 32, 'var_op': 'display',
-                          'var_setting': 'color', 'var_value': 'on'})
+                          'var_setting': 'color', 'var_value': 'off'})
         out, _ = self.call(state, {'remote_identity': 'b' * 32})
-        self.assertIn('Use color', out)
+        self.assertIn('Use monochrome', out)
 
     def test_menu_choices_are_links_in_the_original_text(self):
         state = {'session': 'nonce', 'revision': 7,
