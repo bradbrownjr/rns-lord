@@ -1,0 +1,3 @@
+[submodule "vendor/lord-ts"]
+	path = vendor/lord-ts
+	url = https://github.com/talisto/LORD.ts.git
