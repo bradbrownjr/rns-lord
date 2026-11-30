@@ -4,6 +4,10 @@ An experimental NomadNet adapter for [LORD.ts](https://github.com/talisto/LORD.t
 
 The project is an experimental test game. Characters may be reset as development continues. Its original game assets and expansion modules have not been independently cleared for redistribution; see upstream's notices.
 
+The game menu in NomadNet, served over Reticulum:
+
+![Legend of the Red Dragon game menu in NomadNet, with clickable choices and display controls](docs/game-menu.png)
+
 ## How it works
 
 NomadNet runs `pages/lord.mu` once per request. The page uses only Python's standard library and the host node's `rnsapps` helper. Its landing page lets players choose display settings before entering or resuming; it does not start a game session. The page passes the verified account identity and one action to a local Unix socket. A long-running Node service keeps the game waiting for the next page request. The bridge derives a game login from the identity; client fields cannot choose it. Each session has a random token and each prompt has a revision, so a repeated or stale page cannot apply the same action twice, even after reconnecting. Actions are rate-limited per identity.
