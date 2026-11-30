@@ -228,6 +228,43 @@ class PageTests(unittest.TestCase):
         self.assertEqual(out.count('|choice='), 6)
         self.assertIn('Which stall? [ABCDEF]', out)
 
+    def test_gnome_dash_menu_and_outhouse_bracket_menu(self):
+        gnome = {'session': 'nonce', 'revision': 7,
+                 'text': '  A - Max hit points  You currently have 20\r\n'
+                         '  B - Strength\r\n  C - Defense\r\n'
+                         '  D - Charm\r\n  S - Secret Deals\r\n  P - Pick his pocket\r\n'
+                         '  (Q exits), otherwise choose one.',
+                 'pending': {'kind': 'key', 'max': 1,
+                             'options': [{'key': k, 'label': k} for k in 'QABCDSP']}}
+        out, _ = self.call(gnome, {'remote_identity': 'a' * 32})
+        for key in 'ABCDSP':
+            self.assertIn('`[' + key + ' - ', out)
+            self.assertIn('|choice=' + key + ']', out)
+            self.assertNotIn('`[' + key + '`:', out)
+        # Q has only an exit instruction, so it remains a separate link.
+        self.assertIn('choice=Q', out)
+        outhouse = {'session': 'nonce', 'revision': 8,
+                    'text': '  [G]o to the bathroom now.\r\n  [Q]uit, you can hold it.',
+                    'pending': {'kind': 'key', 'max': 1,
+                                'options': [{'key': k, 'label': k} for k in 'GQ']}}
+        out, _ = self.call(outhouse, {'remote_identity': 'a' * 32})
+        self.assertIn('`[(G)o to the bathroom now.`:', out)
+        self.assertIn('`[(Q)uit, you can hold it.`:', out)
+        self.assertEqual(out.count('|choice='), 2)
+
+    def test_numbered_line_input_menu_links_choices(self):
+        state = {'session': 'nonce', 'revision': 9,
+                 'text': '  (1) First place\r\n  (10) Tenth place\r\n  Your choice:',
+                 'pending': {'kind': 'line', 'max': 2,
+                             'options': [{'key': '1', 'label': 'First place'},
+                                         {'key': '10', 'label': 'Tenth place'}]}}
+        out, _ = self.call(state, {'remote_identity': 'a' * 32})
+        self.assertIn('`[(1) First place`:', out)
+        self.assertIn('`[(10) Tenth place`:', out)
+        self.assertIn('|choice=10]', out)
+        self.assertEqual(out.count('|choice='), 2)
+        self.assertIn('Answer:', out)
+
     def test_empty_pause_advances_but_story_and_errors_do_not(self):
         sys.path.insert(0, str(APPS_LIB))
         try:

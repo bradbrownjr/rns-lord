@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Experimental NomadNet client for the local LoRD bridge.
 
-Version: 1.4
+Version: 1.5
 """
 import json
 import os
@@ -14,7 +14,7 @@ LIB = os.environ.get('RNS_APPS_LIB') or os.path.join(os.path.dirname(os.path.dir
 sys.path.insert(0, LIB)
 import rnsapps as ra  # noqa: E402
 
-VERSION = '1.4'
+VERSION = '1.5'
 SOCKET = os.environ.get('RNS_LORD_SOCKET', '/data/apps/rns-lord.sock')
 ANSI = re.compile(r'\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\)|.)')
 
@@ -153,11 +153,22 @@ def paint(cells, color, backgrounds=False):
     return ''.join(parts)
 
 
+def option_matches(plain, keys):
+    """Find printed menu keys in the formats used by the bundled games."""
+    pattern = r'\(([^()]{1,20})\)(?=\s*\S)|\[([A-Za-z0-9])\](?=\S)|^\s*([A-Za-z0-9])(?:\s*-\s+|\.\s+)'
+    return [match for match in re.finditer(pattern, plain)
+            if next(group for group in match.groups() if group is not None).upper() in keys]
+
+
+def option_key(match):
+    return next(group for group in match.groups() if group is not None).upper()
+
+
 def game_text(text, art=False, color=False, options=(), revision=-1, session=''):
     """Render escaped output and turn original menu choices into page links."""
     rows = []
     keys = {opt['key'].upper(): opt['key'] for opt in options
-            if isinstance(opt.get('key'), str) and len(opt['key']) == 1 and opt['key'].isprintable()}
+            if isinstance(opt.get('key'), str) and 1 <= len(opt['key']) <= 20 and opt['key'].isprintable()}
     screen = screen_cells(text)
     has_graphics = any(sum(ch in ART_CHARS for ch, _, _ in row) >= 3 for row in screen)
     previous_physical = ''
@@ -188,13 +199,11 @@ def game_text(text, art=False, color=False, options=(), revision=-1, session='')
                 prev_row.append((' ', None, None))
                 prev_row.extend(row[indent:])
                 plain = ''.join(ch for ch, _, _ in prev_row)
-                matches = [match for match in re.finditer(r'\((.)\)(?=\s*\S)', plain)
-                           if match.group(1).upper() in keys]
+                matches = option_matches(plain, keys)
                 rows[-1] = (prev_row, plain, matches)
                 previous_physical = ''.join(ch for ch, _, _ in row)
                 continue
-        matches = [match for match in re.finditer(r'\((.)\)(?=\s*\S)', plain)
-                   if match.group(1).upper() in keys]
+        matches = option_matches(plain, keys)
         rows.append((row, plain, matches))
         previous_physical = plain
     while rows and not rows[0][1].strip(): rows.pop(0)
@@ -221,8 +230,7 @@ def game_text(text, art=False, color=False, options=(), revision=-1, session='')
     for row, plain, matches in rows:
         if not has_art and plain.startswith('  '):
             row, plain = row[2:], plain[2:]
-            matches = [match for match in re.finditer(r'\((.)\)(?=\s*\S)', plain)
-                       if match.group(1).upper() in keys]
+            matches = option_matches(plain, keys)
         # MeshChatX makes background-colored spans indivisible; preserve them
         # on artwork rows while allowing ordinary text to wrap naturally.
         backgrounds = art and sum(ch in ART_CHARS for ch, _, _ in row) >= 3
@@ -244,8 +252,13 @@ def game_text(text, art=False, color=False, options=(), revision=-1, session='')
                 label_end = opening if opening != -1 else bracket
             while label_end > match.end() and plain[label_end - 1] == ' ':
                 label_end -= 1
-            key = keys[match.group(1).upper()]
-            parts.append(ra.link(plain[match.start():label_end], 'lord', op='step', rev=revision,
+            key = keys[option_key(match)]
+            label = plain[match.start():label_end]
+            # Micron cannot include ']' in a link label; retain the shortcut
+            # using parentheses for source menus such as [G]o.
+            if match.group(2):
+                label = '(' + match.group(2) + ')' + label[3:]
+            parts.append(ra.link(label, 'lord', op='step', rev=revision,
                                  sid=session, choice=ra.quote(key)))
             if label_end < end: parts.append(paint(row[label_end:end], color, backgrounds))
             seen.add(key.upper())
@@ -361,7 +374,7 @@ def render():
     revision = state.get('revision', -1)
     session = state.get('session', '')
     options = (pending or {}).get('options', [])[:24]
-    inline_options = options if pending and pending.get('kind') == 'key' else []
+    inline_options = options if pending else []
     text, used = game_text(state.get('text', ''), prefs['art'] == 'on', prefs['color'] == 'on',
                            inline_options, revision, session)
     if text:

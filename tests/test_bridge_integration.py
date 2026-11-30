@@ -242,6 +242,27 @@ class BridgeIntegrationTests(unittest.TestCase):
         self.assertNotIn('<more>', menu.lower())
         self.assertNotIn('Something went wrong', menu)
 
+    def test_numbered_expansion_menu_links_drive_line_input(self):
+        state = self.advance_to(self.send('open'), 'Enter the Realm')
+        for value in ('E', 'Y', 'MenuAudit', 'Y', 'M', 'K'):
+            state = self.step(state, value)
+        state = self.advance_to(state, 'Forest')
+        state = self.step(state, 'O')
+        self.assertEqual(state['pending']['kind'], 'line')
+        env = {**os.environ, 'RNS_APPS_DATA': self.tmp.name,
+               'RNS_APPS_LIB': str(ROOT.parent / 'rns-apps' / 'lib'),
+               'RNS_LORD_SOCKET': self.socket, 'remote_identity': self.ident, 'var_op': 'play'}
+        page = subprocess.check_output([str(ROOT / 'pages/lord.mu')], env=env, text=True, timeout=10)
+        self.assertIn('`[(10) Sandtiger', page)
+        self.assertIn('|choice=10]', page)
+        self.assertNotIn('`[Sandtiger', page)
+        time.sleep(0.26)
+        env.update(var_op='step', var_rev=str(state['revision']), var_sid=state['session'], var_choice='10')
+        result = subprocess.check_output([str(ROOT / 'pages/lord.mu')], env=env, text=True, timeout=10)
+        self.assertNotIn('This screen has changed', result)
+        self.assertNotIn('That answer is too long', result)
+        self.assertNotIn('game service is unavailable', result)
+
     def test_character_choice_description_hides_echo(self):
         state = self.advance_to(self.send('open'), 'Enter the Realm')
         for value in ('E', 'Y', 'EchoTest', 'Y', 'M'):
