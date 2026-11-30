@@ -58,15 +58,15 @@ class PageTests(unittest.TestCase):
         env = {**self.env, 'remote_identity': 'a' * 32}
         first = subprocess.check_output([str(ROOT / 'pages/lord.mu')], env=env, text=True)
         self.assertIn('Enter / resume game', first)
-        self.assertIn('Hide artwork', first)
-        self.assertIn('Use monochrome', first)
+        self.assertIn('Art off', first)
+        self.assertIn('Use B&W', first)
         self.assertIn('`Ff87', first)
         self.assertIn('|_____|', first)
         self.assertFalse(os.path.exists(self.socket_path))
         changed = subprocess.check_output([str(ROOT / 'pages/lord.mu')], env={**env,
             'var_op': 'display', 'var_where': 'home', 'var_setting': 'art', 'var_value': 'off'}, text=True)
-        self.assertIn('Show artwork', changed)
-        self.assertIn('Use monochrome', changed)
+        self.assertIn('Art on', changed)
+        self.assertIn('Use B&W', changed)
         self.assertNotIn('`Ff87', changed)
         self.assertNotIn('|_____|', changed)
         self.assertFalse(os.path.exists(self.socket_path))
@@ -136,15 +136,15 @@ class PageTests(unittest.TestCase):
         self.assertEqual(req, {'op': 'open', 'identity': identity})
         self.assertIn('`Fa00████ ART', out)
         self.assertIn('Your turn:', out)
-        self.assertIn('Hide artwork', out)
-        self.assertIn('Use monochrome', out)
+        self.assertIn('Art off', out)
+        self.assertIn('Use B&W', out)
 
         text_color, req = self.call(state, {'remote_identity': identity, 'var_op': 'display',
                                             'var_setting': 'art', 'var_value': 'off'})
         self.assertEqual(req, {'op': 'open', 'identity': identity})
         self.assertNotIn('████', text_color)
-        self.assertIn('Show artwork', text_color)
-        self.assertIn('Use monochrome', text_color)
+        self.assertIn('Art on', text_color)
+        self.assertIn('Use B&W', text_color)
         time.sleep(0.3)
         text_mono, _ = self.call(state, {'remote_identity': identity, 'var_op': 'display',
                                          'var_setting': 'color', 'var_value': 'off'})
@@ -154,13 +154,13 @@ class PageTests(unittest.TestCase):
         art_mono, _ = self.call(state, {'remote_identity': identity, 'var_op': 'display',
                                         'var_setting': 'art', 'var_value': 'on'})
         self.assertIn('████ ART', art_mono)
-        self.assertIn('Hide artwork', art_mono)
+        self.assertIn('Art off', art_mono)
         self.assertIn('Use color', art_mono)
         time.sleep(0.3)
         colored, _ = self.call(state, {'remote_identity': identity, 'var_op': 'display',
                                        'var_setting': 'color', 'var_value': 'on'})
         self.assertIn('`Fa00████ ART', colored)
-        self.assertIn('Use monochrome', colored)
+        self.assertIn('Use B&W', colored)
         self.assertIn('\\`test', colored)
         self.assertIn('Yes', colored)
 
@@ -170,7 +170,7 @@ class PageTests(unittest.TestCase):
         self.call(state, {'remote_identity': 'a' * 32, 'var_op': 'display',
                           'var_setting': 'color', 'var_value': 'off'})
         out, _ = self.call(state, {'remote_identity': 'b' * 32})
-        self.assertIn('Use monochrome', out)
+        self.assertIn('Use B&W', out)
 
     def test_menu_choices_are_links_in_the_original_text(self):
         state = {'session': 'nonce', 'revision': 7,
@@ -185,6 +185,12 @@ class PageTests(unittest.TestCase):
         self.assertIn('Command (blank = Enter):', out)
         self.assertIn('empty_enter=1', out)
         self.assertNotIn('Other command', out)
+        self.assertNotIn('Leave game', out)
+        footer = out.split('\n-\n', 1)[1]
+        self.assertIn('Art off', footer)
+        self.assertIn('Use B&W', footer)
+        self.assertIn('Main menu', footer)
+        self.assertRegex(out, r'`<1\|answer`>`b `B357')
 
     def test_other_command_expands_a_form_without_advancing_the_game(self):
         state = {'session': 'nonce', 'revision': 7, 'text': '(F)orest',

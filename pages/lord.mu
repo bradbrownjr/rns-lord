@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Experimental NomadNet client for the local LoRD bridge.
 
-Version: 0.9
+Version: 1.0
 """
 import json
 import os
@@ -14,7 +14,7 @@ LIB = os.environ.get('RNS_APPS_LIB') or os.path.join(os.path.dirname(os.path.dir
 sys.path.insert(0, LIB)
 import rnsapps as ra  # noqa: E402
 
-VERSION = '0.9'
+VERSION = '1.0'
 SOCKET = os.environ.get('RNS_LORD_SOCKET', '/data/apps/rns-lord.sock')
 ANSI = re.compile(r'\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\)|.)')
 
@@ -175,7 +175,8 @@ def game_text(text, art=False, color=False, options=(), revision=-1, session='')
     if not rows: return '', set()
 
     # Literal blocks preserve monochrome artwork when there are no links.
-    if not color and not any(matches for _, _, matches in rows):
+    has_art = any(sum(ch in ART_CHARS for ch, _, _ in row) >= 3 for row, _, _ in rows)
+    if not color and has_art and not any(matches for _, _, matches in rows):
         lines = [plain for _, plain, _ in rows]
         limit = 22000 if art else 8000
         while sum(len(line) for line in lines) > limit and len(lines) > 1: lines.pop(0)
@@ -183,6 +184,10 @@ def game_text(text, art=False, color=False, options=(), revision=-1, session='')
 
     lines = []
     for row, plain, matches in rows:
+        if not has_art and plain.startswith('  '):
+            row, plain = row[2:], plain[2:]
+            matches = [match for match in re.finditer(r'\((.)\)(?=\S)', plain)
+                       if match.group(1).upper() in keys]
         # MeshChatX makes background-colored spans indivisible; preserve them
         # on artwork rows while allowing ordinary text to wrap naturally.
         backgrounds = art and sum(ch in ART_CHARS for ch, _, _ in row) >= 3
@@ -210,11 +215,14 @@ def game_text(text, art=False, color=False, options=(), revision=-1, session='')
 
 
 def display_links(prefs, where):
-    return ['Display:',
-            ra.link('Hide artwork' if prefs['art'] == 'on' else 'Show artwork', 'lord',
+    return [ra.link('Art off' if prefs['art'] == 'on' else 'Art on', 'lord',
                     op='display', where=where, setting='art', value='off' if prefs['art'] == 'on' else 'on'),
-            ra.link('Use monochrome' if prefs['color'] == 'on' else 'Use color', 'lord',
+            ra.link('Use B&W' if prefs['color'] == 'on' else 'Use color', 'lord',
                     op='display', where=where, setting='color', value='off' if prefs['color'] == 'on' else 'on')]
+
+
+def footer(prefs, where):
+    return ra.nav('  '.join(display_links(prefs, where)))
 
 
 def landing(prefs):
@@ -226,10 +234,9 @@ def landing(prefs):
         else:
             out += ['', ra.literal(LOGO)]
     out += ['', 'A BBS door game of dragons,', 'adventure, and other players.',
-            'Test game: characters may be reset.', '',
+            'Test game: progress may reset.', '',
             ra.link('Enter / resume game', 'lord', op='play'), '']
-    out += display_links(prefs, 'home')
-    return '\n'.join(out + [ra.nav()])
+    return '\n'.join(out + [footer(prefs, 'home')])
 
 
 def skip_initial_screens(ident, state):
@@ -254,7 +261,7 @@ def skip_initial_screens(ident, state):
 
 def render():
     ident = ra.identity()
-    out = [ra.heading('Legend of the Red Dragon'), 'Test game: characters may be reset.']
+    out = [ra.heading('Legend of the Red Dragon'), 'Test game: progress may reset.']
     if not ident:
         return '\n'.join(out + ['Identify to the node to play.', ra.nav()])
     op = ra.arg('op', 'home')
@@ -294,7 +301,7 @@ def render():
     text, used = game_text(state.get('text', ''), prefs['art'] == 'on', prefs['color'] == 'on',
                            inline_options, revision, session)
     if text:
-        out += [text, '']
+        out.append(text)
     if pending:
         has_continue = any(opt.get('key') in ('\r', 'any') for opt in options)
         for opt in options:
@@ -308,16 +315,15 @@ def render():
             args = {'op': 'step', 'rev': revision, 'sid': session}
             if key_input:
                 args['empty_enter'] = 1
-            out += ['', 'Command (blank = Enter):' if key_input else 'Answer:',
-                    ra.input_field('answer', min(max(pending.get('max', 1), 1), 40)),
-                    ra.submit('Send', 'lord', 'answer', **args)]
+            field = ra.input_field('answer', min(max(pending.get('max', 1), 1), 40))
+            submit = ra.submit('Send', 'lord', 'answer', **args)
+            out += ['', 'Command (blank = Enter):' if key_input else 'Answer:']
+            out += [field + ' ' + submit] if key_input else [field, submit]
     elif state.get('ended'):
         out.append(ra.link('Game menu', 'lord'))
     else:
         out += ['The game is loading.', ra.link('Refresh', 'lord', op='play')]
-    out += ['', ra.link('Leave game', 'lord', op='close', sid=state.get('session', '')), '']
-    out += display_links(prefs, 'game')
-    return '\n'.join(out + [ra.nav()])
+    return '\n'.join(out + [footer(prefs, 'game')])
 
 
 if __name__ == '__main__':
