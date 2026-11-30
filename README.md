@@ -1,5 +1,12 @@
 # rns-lord
 
+![Legend of the Red Dragon logo screen in NomadNet](docs/logo-screen.png)
+
+Play on MaineLAN Gateway using a Reticulum page browser:
+
+- **LoRD:** `5e2d91eae6e8a721f7f4bed26846aa50:/page/lord.mu`
+- **MaineLAN Gateway BBS:** `5e2d91eae6e8a721f7f4bed26846aa50:/page/index.mu`
+
 An experimental NomadNet adapter for [LORD.ts](https://github.com/talisto/LORD.ts), a TypeScript port of Legend of the Red Dragon. The adapter includes code derived from LORD.ts and is licensed under GPL-3.0; see [LICENSE](LICENSE). The pinned upstream repository is a Git submodule in `vendor/lord-ts`; its own license and notices apply to that code and its assets.
 
 The project is an experimental test game. Characters may be reset as development continues. Its original game assets and expansion modules have not been independently cleared for redistribution; see upstream's notices.
