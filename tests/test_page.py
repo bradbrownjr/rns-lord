@@ -114,6 +114,18 @@ class PageTests(unittest.TestCase):
                                   'var_rev': '7', 'var_sid': 'nonce', 'var_empty_enter': '1'})
         self.assertEqual(req['input'], '\r')
 
+    def test_redundant_key_echo_is_hidden_even_on_stale_screen(self):
+        state = {'session': 'nonce', 'revision': 8, 'text': 'D\r\n\r\n'
+                 'You have always wanted to explain the unexplainable.',
+                 'pending': {'kind': 'key', 'max': 1, 'options': [{'key': 'any', 'label': 'Continue'}]},
+                 'ended': False, 'error': 'This screen has changed. Refresh before trying again.'}
+        out, _ = self.call(state, {'remote_identity': 'a' * 32, 'var_op': 'step',
+                                   'var_rev': '7', 'var_sid': 'nonce', 'var_choice': 'D'})
+        self.assertNotIn('`f`bD`f`b', out)
+        self.assertIn('You have always wanted to explain the unexplainable.', out)
+        self.assertIn('This screen has changed', out)
+        self.assertIn('Continue', out)
+
     def test_plain_text_drops_background_but_art_keeps_it(self):
         state = {'session': 'nonce', 'revision': 7,
                  'text': '\x1b[32;40mThe current game has been running \x1b[92;40m0\x1b[32;40m days.',

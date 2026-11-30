@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Experimental NomadNet client for the local LoRD bridge.
 
-Version: 1.0
+Version: 1.1
 """
 import json
 import os
@@ -14,7 +14,7 @@ LIB = os.environ.get('RNS_APPS_LIB') or os.path.join(os.path.dirname(os.path.dir
 sys.path.insert(0, LIB)
 import rnsapps as ra  # noqa: E402
 
-VERSION = '1.0'
+VERSION = '1.1'
 SOCKET = os.environ.get('RNS_LORD_SOCKET', '/data/apps/rns-lord.sock')
 ANSI = re.compile(r'\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\)|.)')
 
@@ -173,6 +173,14 @@ def game_text(text, art=False, color=False, options=(), revision=-1, session='')
     while rows and not rows[0][1].strip(): rows.pop(0)
     while rows and not rows[-1][1].strip(): rows.pop()
     if not rows: return '', set()
+    # The terminal engine echoes a selected key on its own line before the
+    # resulting description. On a page the selected link already supplies it.
+    if (len(rows) >= 3 and re.fullmatch(r'[A-Za-z0-9]', rows[0][1].strip())
+            and not rows[1][1].strip()):
+        following = next((plain.strip() for _, plain, _ in rows[2:] if plain.strip()), '')
+        if len(re.findall(r'[A-Za-z]', following)) >= 10:
+            rows.pop(0)
+            while rows and not rows[0][1].strip(): rows.pop(0)
 
     # Literal blocks preserve monochrome artwork when there are no links.
     has_art = any(sum(ch in ART_CHARS for ch, _, _ in row) >= 3 for row, _, _ in rows)

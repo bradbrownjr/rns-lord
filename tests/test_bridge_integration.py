@@ -242,6 +242,18 @@ class BridgeIntegrationTests(unittest.TestCase):
         self.assertNotIn('<more>', menu.lower())
         self.assertNotIn('Something went wrong', menu)
 
+    def test_character_choice_description_hides_echo(self):
+        state = self.advance_to(self.send('open'), 'Enter the Realm')
+        for value in ('E', 'Y', 'EchoTest', 'Y', 'M', 'D'):
+            state = self.step(state, value)
+        self.assertIn('explain the unexplainable', state['text'])
+        env = {**os.environ, 'RNS_APPS_DATA': self.tmp.name,
+               'RNS_APPS_LIB': str(ROOT.parent / 'rns-apps' / 'lib'),
+               'RNS_LORD_SOCKET': self.socket, 'remote_identity': self.ident, 'var_op': 'play'}
+        page = subprocess.check_output([str(ROOT / 'pages/lord.mu')], env=env, text=True, timeout=10)
+        self.assertIn('explain the unexplainable', page)
+        self.assertNotIn('`f`bD`f`b', page)
+
     def test_character_fight_reconnect_and_stale_action(self):
         state = self.advance_to(self.send('open'), 'Enter the Realm')
         state = self.step(state, 'E')
