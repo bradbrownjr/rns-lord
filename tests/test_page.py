@@ -204,6 +204,17 @@ class PageTests(unittest.TestCase):
         self.assertIn('Main menu', footer)
         self.assertRegex(out, r'`<1\|answer`>`b `B357')
 
+    def test_default_prompt_after_menu_stays_outside_links(self):
+        state = {'session': 'nonce', 'revision': 12,
+                 'text': '  (C)ontinue   (T)odays happenings again  (Y)esterdays [C] : ',
+                 'pending': {'kind': 'key', 'max': 1,
+                             'options': [{'key': k, 'label': k} for k in 'CTY']}, 'ended': False}
+        out, _ = self.call(state, {'remote_identity': 'a' * 32})
+        self.assertIn('`[(Y)esterdays`:/page/lord.mu`op=step|rev=12|sid=nonce|choice=Y]', out)
+        self.assertNotIn('`[(Y)esterdays [C]', out)
+        self.assertIn('[C] :', out)
+        self.assertEqual(out.count('|choice='), 3)
+
     def test_engine_wrapped_prose_and_choices_reflow_before_linking(self):
         state = {'session': 'nonce', 'revision': 7,
                  'text': '  As you remember your\r\n  childhood, you remember...\r\n\r\n'

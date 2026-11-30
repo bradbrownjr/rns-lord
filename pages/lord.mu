@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Experimental NomadNet client for the local LoRD bridge.
 
-Version: 1.2
+Version: 1.3
 """
 import json
 import os
@@ -14,7 +14,7 @@ LIB = os.environ.get('RNS_APPS_LIB') or os.path.join(os.path.dirname(os.path.dir
 sys.path.insert(0, LIB)
 import rnsapps as ra  # noqa: E402
 
-VERSION = '1.2'
+VERSION = '1.3'
 SOCKET = os.environ.get('RNS_LORD_SOCKET', '/data/apps/rns-lord.sock')
 ANSI = re.compile(r'\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\)|.)')
 
@@ -234,6 +234,13 @@ def game_text(text, art=False, color=False, options=(), revision=-1, session='')
                 parts.append(paint(row[cursor:match.start()], color, backgrounds))
             end = matches[index + 1].start() if index + 1 < len(matches) else len(row)
             label_end = end
+            # A prompt such as "[C] :" after the last choice is not part of
+            # the link. A closing bracket inside a Micron label ends the link
+            # early in clients, so keep any bracketed suffix as plain text.
+            bracket = plain.find(']', match.end(), label_end)
+            if bracket != -1:
+                opening = plain.rfind('[', match.end(), bracket)
+                label_end = opening if opening != -1 else bracket
             while label_end > match.end() and plain[label_end - 1] == ' ':
                 label_end -= 1
             key = keys[match.group(1).upper()]
