@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Experimental NomadNet client for the local LoRD bridge.
 
-Version: 1.5
+Version: 1.6
 """
 import json
 import os
@@ -14,7 +14,7 @@ LIB = os.environ.get('RNS_APPS_LIB') or os.path.join(os.path.dirname(os.path.dir
 sys.path.insert(0, LIB)
 import rnsapps as ra  # noqa: E402
 
-VERSION = '1.5'
+VERSION = '1.6'
 SOCKET = os.environ.get('RNS_LORD_SOCKET', '/data/apps/rns-lord.sock')
 ANSI = re.compile(r'\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\)|.)')
 
@@ -179,18 +179,22 @@ def game_text(text, art=False, color=False, options=(), revision=-1, session='')
         if not art and graphic_count and (graphic_count >= 3 or not any(ch.isalnum() for ch, _, _ in row)):
             continue
         plain = ''.join(ch for ch, _, _ in row)
-        if plain.strip().lower() == '<more>' and any(opt.get('key') in ('\r', 'any') for opt in options):
+        if plain.strip().lower() in ('<more>', '<pause>') and any(opt.get('key') in ('\r', 'any') for opt in options):
             continue
         # The engine word-wraps at 32 terminal columns, including matching
         # left/right indents. Rejoin obvious continuations before linkifying so
         # clients can wrap complete paragraphs and menu labels themselves.
         indent = len(plain) - len(plain.lstrip(' '))
-        if not has_graphics and rows and indent and plain.strip():
+        if not has_graphics and rows and plain.strip():
             prev_row, prev, prev_matches = rows[-1]
             prev_indent = len(previous_physical) - len(previous_physical.lstrip(' '))
             first = plain.strip().split()[0]
-            boundary = 32 - indent
-            continuation = (indent == prev_indent and len(previous_physical.strip()) > 10
+            # LDY scripts can embed their own indent; their wrapped
+            # continuation starts at column zero and uses all 32 columns.
+            boundary = 32 if indent == 0 else 32 - indent
+            compatible_indent = indent == prev_indent or (indent == 0 and prev_indent > 0)
+            continuation = (compatible_indent and not option_matches(plain, keys)
+                            and len(previous_physical.strip()) > 10
                             and first[0].isalnum() and not previous_physical.rstrip().endswith(('.', '!', '?', ':'))
                             and len(previous_physical.rstrip()) <= boundary
                             and len(previous_physical.rstrip()) + 1 + len(first) > boundary)
@@ -326,7 +330,7 @@ def skip_empty_pauses(ident, state):
             break
         rows = screen_cells(state.get('text', ''))
         content = '\n'.join(''.join(ch for ch, _, _ in row) for row in rows)
-        if re.sub(r'(?i)<more>', '', content).strip():
+        if re.sub(r'(?i)<(?:more|pause)>', '', content).strip():
             break
         time.sleep(0.3)  # Respect the bridge's per-identity action limit.
         state = request({'op': 'step', 'identity': ident, 'session': state.get('session', ''),

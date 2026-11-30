@@ -51,9 +51,33 @@ Verify both the service logs and an identified page request over Reticulum.
 
 Run local page and bridge tests with `python3 -m unittest discover -s tests`. After installing the upstream dependencies, run `python3 tests/probe_igms.py` to check that each bundled expansion opens to a prompt. This probe is not a complete playthrough. The game engine and additional IGM tests are in the upstream submodule.
 
+For deterministic branch testing, these probes create an isolated game and
+character in a temporary directory. They never connect to the live BBS:
+
+```sh
+# Force a forest event, select the map seller, and buy the map.
+python3 tests/probe_event.py TWILIGHT twilight-market.ldy A B
+
+# Enter Barak's House, leave it, then leave the expansion menu.
+python3 tests/probe_igm.py Barak H Q
+```
+
+The event probe takes an LDY section and filename followed by choice keys; the
+expansion probe takes an unambiguous name and optional responses. Both advance
+Continue prompts automatically and stop at the next choice when responses run
+out. The automated event tests also cover the cursed well, fey bargain,
+merchant, and trickster branches. These checks do not cover every branch.
+
+On MaineLAN, the nightly rns-apps backup includes a consistent SQLite snapshot
+of LoRD's database and the rest of its state directory. To restore it, stop the
+LoRD service, restore the backed-up `apps/rns-lord/state` directory into the
+node's `/data/apps/rns-lord/state`, and then restart the service. Do not mix a
+restored database with old `lord.db-wal` or `lord.db-shm` files. Keep a copy of
+the backup off the host, and test restoration before relying on it.
+
 ## Current limits
 
-The original menu choices become links when the engine provides matching structured choices. Other choices appear as links below the text; A command field on choice screens also lets terminal users enter a key; leaving it blank sends Enter. Local tests cover character creation, fighting, reconnecting, simultaneous players, restart persistence, the lottery, and Aragorn's guessing game. An identified NomadNet client has also created a character and reached town through links and a text form on an isolated local node. All 12 bundled expansions have been checked through their first prompt, but their remaining paths have not been fully tested. MeshChat client testing remains to be done.
+The original menu choices become links when the engine provides matching structured choices. Other choices appear as links below the text. A command field on choice screens also lets terminal users enter a key; leaving it blank sends Enter. Local tests cover character creation, fighting, reconnecting, simultaneous players, restart persistence, the lottery, and Aragorn's guessing game. An identified NomadNet client has also created a character and reached town through links and a text form on an isolated local node. All 12 bundled expansions have been checked through their first prompt, but their remaining paths have not been fully tested. Selected screens and interactions have also been tested with MeshChatX; the remaining game paths still need client testing.
 
 Aragorn's timed wager is adapted for pages: players get 15 guesses without a countdown. A wager is deducted when the game begins and is lost if the player disconnects or the session expires. Felicity's Warrior's Revenge arcade game is unavailable because it requires continuous keyboard input and screen animation; the rest of the temple remains accessible.
 

@@ -242,6 +242,21 @@ class BridgeIntegrationTests(unittest.TestCase):
         self.assertNotIn('<more>', menu.lower())
         self.assertNotIn('Something went wrong', menu)
 
+    def test_barak_visit_can_return_to_town(self):
+        state = self.advance_to(self.send('open'), 'Enter the Realm')
+        for value in ('E', 'Y', 'BarakTester', 'Y', 'M', 'K'):
+            state = self.step(state, value)
+        state = self.advance_to(state, 'Forest')
+        state = self.step(state, 'O')
+        barak = next(o['key'] for o in state['pending']['options'] if 'Barak' in o['label'])
+        state = self.step(state, barak)
+        state = self.advance_to(state, 'Head back')
+        state = self.step(state, 'H')
+        state = self.advance_to(state, 'Quit')
+        state = self.step(state, 'Q')
+        state = self.advance_to(state, 'Forest')
+        self.assertTrue(any('Forest' in o['label'] for o in state['pending']['options']))
+
     def test_numbered_expansion_menu_links_drive_line_input(self):
         state = self.advance_to(self.send('open'), 'Enter the Realm')
         for value in ('E', 'Y', 'MenuAudit', 'Y', 'M', 'K'):

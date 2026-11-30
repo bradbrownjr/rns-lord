@@ -285,6 +285,9 @@ class PageTests(unittest.TestCase):
             self.assertEqual(request.call_args.args[0]['input'], '\r')
             self.assertEqual(request.call_args.args[0]['revision'], 7)
             request.reset_mock()
+            pause = {**empty, 'text': '<Pause>'}
+            self.assertEqual(page.skip_empty_pauses('a' * 32, pause), next_state)
+            request.reset_mock()
             story = {**empty, 'text': 'The market has opened!'}
             self.assertEqual(page.skip_empty_pauses('a' * 32, story), story)
             stale = {**empty, 'error': 'This screen has changed.'}
