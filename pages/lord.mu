@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Experimental NomadNet client for the local LoRD bridge.
 
-Version: 1.3
+Version: 1.4
 """
 import json
 import os
@@ -14,7 +14,7 @@ LIB = os.environ.get('RNS_APPS_LIB') or os.path.join(os.path.dirname(os.path.dir
 sys.path.insert(0, LIB)
 import rnsapps as ra  # noqa: E402
 
-VERSION = '1.3'
+VERSION = '1.4'
 SOCKET = os.environ.get('RNS_LORD_SOCKET', '/data/apps/rns-lord.sock')
 ANSI = re.compile(r'\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\)|.)')
 
@@ -181,18 +181,19 @@ def game_text(text, art=False, color=False, options=(), revision=-1, session='')
             boundary = 32 - indent
             continuation = (indent == prev_indent and len(previous_physical.strip()) > 10
                             and first[0].isalnum() and not previous_physical.rstrip().endswith(('.', '!', '?', ':'))
+                            and len(previous_physical.rstrip()) <= boundary
                             and len(previous_physical.rstrip()) + 1 + len(first) > boundary)
             if continuation:
                 while prev_row and prev_row[-1][0] == ' ': prev_row.pop()
                 prev_row.append((' ', None, None))
                 prev_row.extend(row[indent:])
                 plain = ''.join(ch for ch, _, _ in prev_row)
-                matches = [match for match in re.finditer(r'\((.)\)(?=\S)', plain)
+                matches = [match for match in re.finditer(r'\((.)\)(?=\s*\S)', plain)
                            if match.group(1).upper() in keys]
                 rows[-1] = (prev_row, plain, matches)
                 previous_physical = ''.join(ch for ch, _, _ in row)
                 continue
-        matches = [match for match in re.finditer(r'\((.)\)(?=\S)', plain)
+        matches = [match for match in re.finditer(r'\((.)\)(?=\s*\S)', plain)
                    if match.group(1).upper() in keys]
         rows.append((row, plain, matches))
         previous_physical = plain
@@ -220,7 +221,7 @@ def game_text(text, art=False, color=False, options=(), revision=-1, session='')
     for row, plain, matches in rows:
         if not has_art and plain.startswith('  '):
             row, plain = row[2:], plain[2:]
-            matches = [match for match in re.finditer(r'\((.)\)(?=\S)', plain)
+            matches = [match for match in re.finditer(r'\((.)\)(?=\s*\S)', plain)
                        if match.group(1).upper() in keys]
         # MeshChatX makes background-colored spans indivisible; preserve them
         # on artwork rows while allowing ordinary text to wrap naturally.
@@ -300,6 +301,26 @@ def skip_initial_screens(ident, state):
     return state
 
 
+def skip_empty_pauses(ident, state):
+    """Advance automatic pauses that contain no content to show the player."""
+    for _ in range(5):
+        if state.get('error') or state.get('ended'):
+            break
+        pending = state.get('pending') or {}
+        options = pending.get('options') or []
+        if (pending.get('kind') != 'key' or len(options) != 1
+                or options[0].get('key') not in ('\r', 'any')):
+            break
+        rows = screen_cells(state.get('text', ''))
+        content = '\n'.join(''.join(ch for ch, _, _ in row) for row in rows)
+        if re.sub(r'(?i)<more>', '', content).strip():
+            break
+        time.sleep(0.3)  # Respect the bridge's per-identity action limit.
+        state = request({'op': 'step', 'identity': ident, 'session': state.get('session', ''),
+                         'revision': state.get('revision', -1), 'input': '\r'})
+    return state
+
+
 def render():
     ident = ra.identity()
     out = [ra.heading('Legend of the Red Dragon'), 'Test game: progress may reset.']
@@ -328,6 +349,8 @@ def render():
         state = request(payload)
         if playing and prefs['art'] != 'on':
             state = skip_initial_screens(ident, state)
+        if op == 'step':
+            state = skip_empty_pauses(ident, state)
     except (OSError, ValueError, json.JSONDecodeError):
         return '\n'.join(out + [ra.color('The game service is unavailable. Try again later.', ra.C_WARN), ra.nav()])
     if state.get('error'):

@@ -1,5 +1,9 @@
 """Exercise the page's request boundary without a game service."""
 import json
+import importlib.machinery
+import importlib.util
+import sys
+from unittest import mock
 import os
 import socket
 import subprocess
@@ -203,6 +207,52 @@ class PageTests(unittest.TestCase):
         self.assertIn('Use B&W', footer)
         self.assertIn('Main menu', footer)
         self.assertRegex(out, r'`<1\|answer`>`b `B357')
+
+    def test_spaced_choice_labels_are_links_without_duplicate_menu(self):
+        state = {'session': 'nonce', 'revision': 12,
+                 'text': '  Which stall catches your eye?\r\n'
+                         '  (A) The map seller - ancient charts and hidden paths\r\n'
+                         '  (B) The apothecary - bubbling potions and sharp smells\r\n'
+                         '  (C) The mask stall - faces for every occasion\r\n'
+                         '  (D) The shadow broker - buys things you cannot hold\r\n'
+                         '  (E) The fortune teller - knows more than she should\r\n'
+                         '  (F) Leave immediately - this place feels wrong\r\n'
+                         '  Which stall? [ABCDEF]',
+                 'pending': {'kind': 'key', 'max': 1,
+                             'options': [{'key': k, 'label': k} for k in 'ABCDEF']}, 'ended': False}
+        out, _ = self.call(state, {'remote_identity': 'a' * 32})
+        for key in 'ABCDEF':
+            self.assertIn('`[(' + key + ') ', out)
+            self.assertIn('|choice=' + key + ']', out)
+            self.assertNotIn('`[' + key + '`:', out)
+        self.assertEqual(out.count('|choice='), 6)
+        self.assertIn('Which stall? [ABCDEF]', out)
+
+    def test_empty_pause_advances_but_story_and_errors_do_not(self):
+        sys.path.insert(0, str(APPS_LIB))
+        try:
+            loader = importlib.machinery.SourceFileLoader('lord_page_test', str(ROOT / 'pages/lord.mu'))
+            spec = importlib.util.spec_from_loader(loader.name, loader)
+            page = importlib.util.module_from_spec(spec)
+            loader.exec_module(page)
+        finally:
+            sys.path.pop(0)
+        pending = {'kind': 'key', 'options': [{'key': 'any', 'label': 'Continue'}]}
+        empty = {'text': '\x1b[0m\r\n<more>\r\n', 'session': 'nonce', 'revision': 7,
+                 'pending': pending}
+        next_state = {'text': '(A) The map seller', 'session': 'nonce', 'revision': 8,
+                      'pending': {'kind': 'key', 'options': [{'key': 'A', 'label': 'A'}]}}
+        with mock.patch.object(page, 'request', return_value=next_state) as request, \
+             mock.patch.object(page.time, 'sleep'):
+            self.assertEqual(page.skip_empty_pauses('a' * 32, empty), next_state)
+            self.assertEqual(request.call_args.args[0]['input'], '\r')
+            self.assertEqual(request.call_args.args[0]['revision'], 7)
+            request.reset_mock()
+            story = {**empty, 'text': 'The market has opened!'}
+            self.assertEqual(page.skip_empty_pauses('a' * 32, story), story)
+            stale = {**empty, 'error': 'This screen has changed.'}
+            self.assertEqual(page.skip_empty_pauses('a' * 32, stale), stale)
+            request.assert_not_called()
 
     def test_default_prompt_after_menu_stays_outside_links(self):
         state = {'session': 'nonce', 'revision': 12,
