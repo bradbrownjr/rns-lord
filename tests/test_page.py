@@ -107,6 +107,25 @@ class PageTests(unittest.TestCase):
                                   'var_rev': '7', 'var_sid': 'nonce', 'field_answer': 'X'})
         self.assertEqual(req, {'op': 'step', 'identity': identity, 'input': 'X', 'revision': 7, 'session': 'nonce'})
 
+    def test_blank_key_form_sends_enter(self):
+        identity = 'a' * 32
+        state = {'session': 'nonce', 'revision': 8, 'text': 'Next', 'pending': None, 'ended': False}
+        _, req = self.call(state, {'remote_identity': identity, 'var_op': 'step',
+                                  'var_rev': '7', 'var_sid': 'nonce', 'var_empty_enter': '1'})
+        self.assertEqual(req['input'], '\r')
+
+    def test_plain_text_drops_background_but_art_keeps_it(self):
+        state = {'session': 'nonce', 'revision': 7,
+                 'text': '\x1b[32;40mThe current game has been running \x1b[92;40m0\x1b[32;40m days.',
+                 'pending': {'kind': 'key', 'max': 1, 'options': [{'key': 'Y', 'label': 'Yes'}]},
+                 'ended': False}
+        out, _ = self.call(state, {'remote_identity': 'a' * 32})
+        self.assertIn('`F0a0The current game has been running ', out)
+        self.assertNotIn('`B000', out)
+        art = {**state, 'text': '\x1b[41m████\r\n████\x1b[0m'}
+        out, _ = self.call(art, {'remote_identity': 'a' * 32})
+        self.assertIn('`Ba00', out)
+
     def test_display_preferences_keep_the_game_prompt_and_support_all_modes(self):
         identity = 'a' * 32
         state = {'session': 'nonce', 'revision': 7,
@@ -163,8 +182,9 @@ class PageTests(unittest.TestCase):
         self.assertIn('`[(F)orest`:/page/lord.mu`op=step|rev=7|sid=nonce|choice=F]', out)
         self.assertIn('`[(I)nn`:/page/lord.mu`op=step|rev=7|sid=nonce|choice=I]', out)
         self.assertNotIn('`[Forest`:', out)
-        self.assertNotIn('Command:', out)
-        self.assertIn('Other command', out)
+        self.assertIn('Command (blank = Enter):', out)
+        self.assertIn('empty_enter=1', out)
+        self.assertNotIn('Other command', out)
 
     def test_other_command_expands_a_form_without_advancing_the_game(self):
         state = {'session': 'nonce', 'revision': 7, 'text': '(F)orest',
@@ -172,7 +192,7 @@ class PageTests(unittest.TestCase):
                  'ended': False}
         out, req = self.call(state, {'remote_identity': 'a' * 32, 'var_op': 'command'})
         self.assertEqual(req, {'op': 'open', 'identity': 'a' * 32})
-        self.assertIn('Command:', out)
+        self.assertIn('Command (blank = Enter):', out)
         self.assertIn('rev=7', out)
 
 

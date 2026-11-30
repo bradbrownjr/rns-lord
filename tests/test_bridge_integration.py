@@ -238,7 +238,7 @@ class BridgeIntegrationTests(unittest.TestCase):
         menu = page(var_op='play')
         self.assertIn('(E)nter the realm of the Dragon', menu)
         self.assertIn('choice=E', menu)
-        self.assertNotIn('Command:', menu)
+        self.assertIn('Command (blank = Enter):', menu)
         self.assertNotIn('<more>', menu.lower())
         self.assertNotIn('Something went wrong', menu)
 

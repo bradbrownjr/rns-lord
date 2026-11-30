@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Experimental NomadNet client for the local LoRD bridge.
 
-Version: 0.8
+Version: 0.9
 """
 import json
 import os
@@ -14,7 +14,7 @@ LIB = os.environ.get('RNS_APPS_LIB') or os.path.join(os.path.dirname(os.path.dir
 sys.path.insert(0, LIB)
 import rnsapps as ra  # noqa: E402
 
-VERSION = '0.8'
+VERSION = '0.9'
 SOCKET = os.environ.get('RNS_LORD_SOCKET', '/data/apps/rns-lord.sock')
 ANSI = re.compile(r'\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\)|.)')
 
@@ -137,11 +137,11 @@ def screen_cells(text):
     return rows
 
 
-def paint(cells, color):
+def paint(cells, color, backgrounds=False):
     """Escape text and translate supported ANSI colors to Micron."""
     parts, active, chunk = ['`f`b'], (None, None), ''
     for ch, fg, bg in cells:
-        style = (fg, bg) if color else (None, None)
+        style = (fg, bg if backgrounds else None) if color else (None, None)
         if style != active:
             if chunk: parts.append(ra.esc(chunk)); chunk = ''
             if style[0] != active[0]: parts.append('`F' + PALETTE[style[0]] if style[0] is not None else '`f')
@@ -183,13 +183,16 @@ def game_text(text, art=False, color=False, options=(), revision=-1, session='')
 
     lines = []
     for row, plain, matches in rows:
+        # MeshChatX makes background-colored spans indivisible; preserve them
+        # on artwork rows while allowing ordinary text to wrap naturally.
+        backgrounds = art and sum(ch in ART_CHARS for ch, _, _ in row) >= 3
         if not matches:
-            lines.append((paint(row, color), set()))
+            lines.append((paint(row, color, backgrounds), set()))
             continue
         parts, seen, cursor = [], set(), 0
         for index, match in enumerate(matches):
             if match.start() > cursor:
-                parts.append(paint(row[cursor:match.start()], color))
+                parts.append(paint(row[cursor:match.start()], color, backgrounds))
             end = matches[index + 1].start() if index + 1 < len(matches) else len(row)
             label_end = end
             while label_end > match.end() and plain[label_end - 1] == ' ':
@@ -197,7 +200,7 @@ def game_text(text, art=False, color=False, options=(), revision=-1, session='')
             key = keys[match.group(1).upper()]
             parts.append(ra.link(plain[match.start():label_end], 'lord', op='step', rev=revision,
                                  sid=session, choice=ra.quote(key)))
-            if label_end < end: parts.append(paint(row[label_end:end], color))
+            if label_end < end: parts.append(paint(row[label_end:end], color, backgrounds))
             seen.add(key.upper())
             cursor = end
         lines.append((''.join(parts), seen))
@@ -269,7 +272,9 @@ def render():
         payload['session'] = ra.var('sid')
     if op == 'step':
         choice = ra.unquote(ra.var('choice'))
-        payload['input'] = '\r' if choice == '__enter__' else choice if choice else ra.field('answer')
+        answer = ra.field('answer')
+        payload['input'] = ('\r' if choice == '__enter__' or (not choice and not answer and ra.var('empty_enter') == '1')
+                            else choice if choice else answer)
         payload['revision'] = ra.int_var('rev', -1)
     try:
         state = request(payload)
@@ -298,13 +303,14 @@ def render():
             if isinstance(key, str) and isinstance(label, str) and key and len(key) <= 20 and key.upper() not in used:
                 choice = '__enter__' if key in ('\r', 'any') else ra.quote(key)
                 out.append(ra.link(label[:32], 'lord', op='step', rev=revision, sid=session, choice=choice))
-        if pending.get('kind') == 'line' or not options or show_command:
-            out += ['', 'Command:', ra.input_field('answer', min(max(pending.get('max', 1), 1), 40)),
-                    ra.submit('Send', 'lord', 'answer', op='step', rev=revision, sid=session)]
-            if pending.get('kind') == 'key' and not has_continue:
-                out.append(ra.link('Continue / Enter', 'lord', op='step', rev=revision, sid=session, choice='__enter__'))
-        elif pending.get('kind') == 'key' and not (len(options) == 1 and has_continue):
-            out.append(ra.link('Other command', 'lord', op='command'))
+        if pending.get('kind') == 'line' or not options or show_command or not (len(options) == 1 and has_continue):
+            key_input = pending.get('kind') == 'key'
+            args = {'op': 'step', 'rev': revision, 'sid': session}
+            if key_input:
+                args['empty_enter'] = 1
+            out += ['', 'Command (blank = Enter):' if key_input else 'Answer:',
+                    ra.input_field('answer', min(max(pending.get('max', 1), 1), 40)),
+                    ra.submit('Send', 'lord', 'answer', **args)]
     elif state.get('ended'):
         out.append(ra.link('Game menu', 'lord'))
     else:
