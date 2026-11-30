@@ -204,6 +204,24 @@ class PageTests(unittest.TestCase):
         self.assertIn('Main menu', footer)
         self.assertRegex(out, r'`<1\|answer`>`b `B357')
 
+    def test_engine_wrapped_prose_and_choices_reflow_before_linking(self):
+        state = {'session': 'nonce', 'revision': 7,
+                 'text': '  As you remember your\r\n  childhood, you remember...\r\n\r\n'
+                         '  (K)illing A Lot Of Woodland\r\n  Creatures\r\n'
+                         '  (D)abbling In The Mystical\r\n  Forces\r\n'
+                         '  (L)ying, Cheating, And\r\n  Stealing From The Blind\r\n\r\n'
+                         '  Pick one.  (K,D,L) : ',
+                 'pending': {'kind': 'key', 'max': 1,
+                             'options': [{'key': k, 'label': k} for k in 'KDL']}, 'ended': False}
+        out, _ = self.call(state, {'remote_identity': 'a' * 32})
+        self.assertIn('As you remember your childhood, you remember...', out)
+        for label in ('(K)illing A Lot Of Woodland Creatures',
+                      '(D)abbling In The Mystical Forces',
+                      '(L)ying, Cheating, And Stealing From The Blind'):
+            self.assertIn('`[' + label + '`:', out)
+        self.assertEqual(out.count('|choice='), 3)
+        self.assertIn('Pick one.', out)
+
     def test_other_command_expands_a_form_without_advancing_the_game(self):
         state = {'session': 'nonce', 'revision': 7, 'text': '(F)orest',
                  'pending': {'kind': 'key', 'max': 1, 'options': [{'key': 'F', 'label': 'Forest'}]},

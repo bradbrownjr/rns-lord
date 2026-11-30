@@ -244,8 +244,17 @@ class BridgeIntegrationTests(unittest.TestCase):
 
     def test_character_choice_description_hides_echo(self):
         state = self.advance_to(self.send('open'), 'Enter the Realm')
-        for value in ('E', 'Y', 'EchoTest', 'Y', 'M', 'D'):
+        for value in ('E', 'Y', 'EchoTest', 'Y', 'M'):
             state = self.step(state, value)
+        env = {**os.environ, 'RNS_APPS_DATA': self.tmp.name,
+               'RNS_APPS_LIB': str(ROOT.parent / 'rns-apps' / 'lib'),
+               'RNS_LORD_SOCKET': self.socket, 'remote_identity': self.ident, 'var_op': 'play'}
+        page = subprocess.check_output([str(ROOT / 'pages/lord.mu')], env=env, text=True, timeout=10)
+        for label in ('(K)illing A Lot Of Woodland Creatures',
+                      '(D)abbling In The Mystical Forces',
+                      '(L)ying, Cheating, And Stealing From The Blind'):
+            self.assertIn('`[' + label + '`:', page)
+        state = self.step(state, 'D')
         self.assertIn('explain the unexplainable', state['text'])
         env = {**os.environ, 'RNS_APPS_DATA': self.tmp.name,
                'RNS_APPS_LIB': str(ROOT.parent / 'rns-apps' / 'lib'),

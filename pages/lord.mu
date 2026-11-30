@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Experimental NomadNet client for the local LoRD bridge.
 
-Version: 1.1
+Version: 1.2
 """
 import json
 import os
@@ -14,7 +14,7 @@ LIB = os.environ.get('RNS_APPS_LIB') or os.path.join(os.path.dirname(os.path.dir
 sys.path.insert(0, LIB)
 import rnsapps as ra  # noqa: E402
 
-VERSION = '1.1'
+VERSION = '1.2'
 SOCKET = os.environ.get('RNS_LORD_SOCKET', '/data/apps/rns-lord.sock')
 ANSI = re.compile(r'\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\)|.)')
 
@@ -158,7 +158,10 @@ def game_text(text, art=False, color=False, options=(), revision=-1, session='')
     rows = []
     keys = {opt['key'].upper(): opt['key'] for opt in options
             if isinstance(opt.get('key'), str) and len(opt['key']) == 1 and opt['key'].isprintable()}
-    for row in screen_cells(text):
+    screen = screen_cells(text)
+    has_graphics = any(sum(ch in ART_CHARS for ch, _, _ in row) >= 3 for row in screen)
+    previous_physical = ''
+    for row in screen:
         while row and row[-1][0] == ' ' and row[-1][2] is None:
             row.pop()
         graphic_count = sum(ch in ART_CHARS for ch, _, _ in row)
@@ -167,9 +170,32 @@ def game_text(text, art=False, color=False, options=(), revision=-1, session='')
         plain = ''.join(ch for ch, _, _ in row)
         if plain.strip().lower() == '<more>' and any(opt.get('key') in ('\r', 'any') for opt in options):
             continue
+        # The engine word-wraps at 32 terminal columns, including matching
+        # left/right indents. Rejoin obvious continuations before linkifying so
+        # clients can wrap complete paragraphs and menu labels themselves.
+        indent = len(plain) - len(plain.lstrip(' '))
+        if not has_graphics and rows and indent and plain.strip():
+            prev_row, prev, prev_matches = rows[-1]
+            prev_indent = len(previous_physical) - len(previous_physical.lstrip(' '))
+            first = plain.strip().split()[0]
+            boundary = 32 - indent
+            continuation = (indent == prev_indent and len(previous_physical.strip()) > 10
+                            and first[0].isalnum() and not previous_physical.rstrip().endswith(('.', '!', '?', ':'))
+                            and len(previous_physical.rstrip()) + 1 + len(first) > boundary)
+            if continuation:
+                while prev_row and prev_row[-1][0] == ' ': prev_row.pop()
+                prev_row.append((' ', None, None))
+                prev_row.extend(row[indent:])
+                plain = ''.join(ch for ch, _, _ in prev_row)
+                matches = [match for match in re.finditer(r'\((.)\)(?=\S)', plain)
+                           if match.group(1).upper() in keys]
+                rows[-1] = (prev_row, plain, matches)
+                previous_physical = ''.join(ch for ch, _, _ in row)
+                continue
         matches = [match for match in re.finditer(r'\((.)\)(?=\S)', plain)
                    if match.group(1).upper() in keys]
         rows.append((row, plain, matches))
+        previous_physical = plain
     while rows and not rows[0][1].strip(): rows.pop(0)
     while rows and not rows[-1][1].strip(): rows.pop()
     if not rows: return '', set()
