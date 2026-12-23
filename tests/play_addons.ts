@@ -29,7 +29,7 @@ async function play(name: string, runs: number): Promise<void> {
         const text: string[] = [];
         const out = (s = ''): void => { text.push(s); };
         const io = {
-            ansi: true, sw: out, print: out, sln: async (s?: string) => out(s), lln: async (s: string) => out(s),
+            ansi: n % 2 === 0, divider: () => '-', sw: out, print: out, sln: async (s?: string) => out(s), lln: async (s: string) => out(s),
             lw: async (s: string) => out(s), foreground() {}, gotoxy() {}, cleareol() {}, sclrscr() {}, emitPrompt() {},
             mswait: async () => {}, moreNoMail: async () => {}, showStats: async () => {}, deadScreen: async () => {},
             getstr: async () => pick(['HORSE', 'gem', 'GOLD', '', 'violet']),
@@ -61,7 +61,7 @@ async function play(name: string, runs: number): Promise<void> {
     }
 }
 
-const WANTED = ['Waking up at', 'spare bed', 'Red Dragon', 'kick your ass', 'You run for it', 'was killed by',
+const WANTED = ['Waking up at', 'spare bed', 'Red Dragon', 'challenge you to a fight', 'You run for it', 'was killed by',
     'played every question', 'squirrelly little troll', "IT'S GONE", 'wood nymph', 'OLD HAG', 'is not home', 'chased',
     'broke into', 'rummage', 'forgotten how', 'pickle is divine', 'tastes like poo', 'marked by tattoo', 'do not have enough'];
 

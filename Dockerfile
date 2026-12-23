@@ -12,6 +12,7 @@ RUN rm -rf node_modules/handlebars
 FROM node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
 WORKDIR /opt/rns-lord
 COPY --from=build /opt/rns-lord/vendor/lord-ts ./vendor/lord-ts
+COPY igm ./vendor/lord-ts/igm
 COPY src ./src
 COPY pages ./pages
 ENV LORD_RUNTIME_DIR=/data/state \

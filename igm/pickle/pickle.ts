@@ -25,6 +25,7 @@ export default class Pickle {
 
     private async picture(name: string): Promise<void> {
         const { io } = this.deps;
+        if (!io.ansi) return;
         const text = cp437toUnicode(fs.readFileSync(path.join(this.deps.srcDir, name), 'latin1'));
         for (const line of text.split(/\r?\n/)) io.print(line + '\r\n');
         io.print('\x1b[0m');

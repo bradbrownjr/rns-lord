@@ -77,9 +77,9 @@ the backup off the host, and test restoration before relying on it.
 
 ## Extra expansions
 
-`igm/` holds two Synchronet LORD add-ons converted for LORD.ts: The Grab Bag by Mortifis and Pickle's Magic Garden. The Grab Bag's sexual scenes are left out. The comment at the top of each file lists its other differences from the original.
+`igm/` holds two Synchronet LORD add-ons converted for LORD.ts: The Grab Bag by Mortifis and Pickle's Magic Garden. The Grab Bag is edited for a family audience: its sexual scenes are left out, and the game says so. The comment at the top of each file lists its other differences from the original.
 
-They run in a terminal copy of LORD.ts: copy both folders into its `igm/` folder. The NomadNet service doesn't include them. `tests/play_addons.ts` plays them thousands of times with random choices, and needs them copied into the game folder you name:
+The Docker image adds them to the NomadNet game. For another copy of LORD.ts, copy both folders into its `igm/` folder. The Grab Bag's walking man and Pickle's pictures need a terminal, so pages skip them. `tests/play_addons.ts` plays them thousands of times with random choices, and needs them copied into the game folder you name:
 
 ```sh
 tsx tests/play_addons.ts /path/to/lord-ts

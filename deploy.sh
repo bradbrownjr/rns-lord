@@ -10,7 +10,7 @@ if [[ ! -f vendor/lord-ts/package-lock.json ]]; then
 fi
 # Build context contains no runtime data, private identities, or node_modules.
 tar --exclude=.git --exclude=node_modules --exclude=__pycache__ \
-    -cf - Dockerfile .dockerignore src pages vendor/lord-ts | \
+    -cf - Dockerfile .dockerignore igm src pages vendor/lord-ts | \
     ssh "$HOST" 'mkdir -p /mnt/user/appdata/rns-lord/build && tar -xf - -C /mnt/user/appdata/rns-lord/build'
 ssh "$HOST" 'bash -s' <<'REMOTE'
 set -euo pipefail

@@ -55,14 +55,20 @@ export default class GrabBag {
 
     private async head(title: string): Promise<void> {
         await this.deps.io.lln('`r0`0`2`c  `%' + title, 0);
-        await this.say('`0' + '-='.repeat(32) + '-');
+        await this.say(this.deps.io.divider(0, '`0'));
     }
 
     private async slow(text: string, ms = 10): Promise<void> {
+        if (!this.deps.io.ansi) return this.deps.io.lw(text);
         for (const ch of text) {
             this.deps.io.sw(ch);
-            await this.deps.io.mswait(ms);
+            await this.pause(ms);
         }
+    }
+
+    /** Pages have nobody watching the letters arrive, so only a terminal waits. */
+    private async pause(ms: number): Promise<void> {
+        if (this.deps.io.ansi) await this.deps.io.mswait(ms);
     }
 
     /** "...A HORSE!" one letter at a time. */
@@ -70,7 +76,7 @@ export default class GrabBag {
         const { io } = this.deps;
         await io.lw(before + ' `%', 2);
         for (let i = 0; i < 3; i++) {
-            await io.mswait(600);
+            await this.pause(600);
             io.sw('.');
         }
         await this.slow(' ' + text);
@@ -123,7 +129,7 @@ export default class GrabBag {
         await io.lw('`2You continue on your way back to `4', 2);
         await this.slow('... The Realm!', 40);
         await io.sln();
-        await io.mswait(800);
+        await this.pause(800);
         throw new Leave();
     }
 
@@ -280,7 +286,7 @@ export default class GrabBag {
     private async sleep(where: string): Promise<never> {
         this.save({ sleptAt: where });
         await this.say('`0You feel very tired and drift off into a deep sleep!');
-        await this.deps.io.mswait(1000);
+        await this.pause(1000);
         await this.home('restful');
         throw new Leave();
     }
@@ -465,7 +471,7 @@ export default class GrabBag {
                     await this.reveal(seen, 'annoyed!');
                     await this.deps.io.lln('`0' + name + ' looks at you, perturbed, and asks `%"What in tarnation do you want, kid?"');
                     const ch = await this.ask('annoyed', 'J', [
-                        ['J', 'Just wanted to say hello'], ['T', 'To kick your ass, ' + name], ['S', 'Sorry, I made a wrong turn'],
+                        ['J', 'Just wanted to say hello'], ['T', 'To challenge you to a fight, ' + name], ['S', 'Sorry, I made a wrong turn'],
                     ]);
                     if (ch === 'T') {
                         const foe = this.trainer();
@@ -594,7 +600,7 @@ export default class GrabBag {
                 break;
             case 3:
                 player.cha -= 1;
-                await this.reveal('', 'A USED SNOT RAG!');
+                await this.reveal('', 'A USED HANKY!');
                 await this.say('`0YOU LOSE `$1 `0CHARM!');
                 break;
             default: {
@@ -847,7 +853,7 @@ export default class GrabBag {
             + 'quick reward, or get hit with a penalty and lose something.', '',
             '`0If you are lucky, you will find a map, which then offers more rewards or a penalty, a place to stay '
             + 'for the night, a Monster to battle, or even `4T`%he `4R`%ed `4D`%ragon`0!', '',
-            '`2By Mortifis. Converted for LORD.ts.');
+            '`2By Mortifis. Converted for LORD.ts and edited for a family audience, so some scenes differ from the original.');
         await this.more();
     }
 
@@ -872,6 +878,7 @@ export default class GrabBag {
         }
         for (;;) {
             await this.head('The Grab Bag');
+            await this.say('`3Edited for a family audience.');
             await this.say("`2Feeling lucky, you decide to take a chance to score some free stuff. It's a long journey "
                 + 'and you are rather tired when you finally arrive at `$The Grab Bag.');
             const ch = await this.ask('main', 'C', [
