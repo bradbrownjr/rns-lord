@@ -1,0 +1,11 @@
+{
+  "name": "@lordts/igm-grabbag",
+  "version": "0.0.0",
+  "private": true,
+  "main": "./main.ts",
+  "dependencies": {
+    "@lordts/core": "*",
+    "@lordts/igm": "*",
+    "@lordts/util": "*"
+  }
+}

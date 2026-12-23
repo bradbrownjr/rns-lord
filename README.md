@@ -75,6 +75,16 @@ node's `/data/apps/rns-lord/state`, and then restart the service. Do not mix a
 restored database with old `lord.db-wal` or `lord.db-shm` files. Keep a copy of
 the backup off the host, and test restoration before relying on it.
 
+## Extra expansions
+
+`igm/` holds two Synchronet LORD add-ons converted for LORD.ts: The Grab Bag by Mortifis and Pickle's Magic Garden. The Grab Bag's sexual scenes are left out. The comment at the top of each file lists its other differences from the original.
+
+They run in a terminal copy of LORD.ts: copy both folders into its `igm/` folder. The NomadNet service doesn't include them. `tests/play_addons.ts` plays them thousands of times with random choices, and needs them copied into the game folder you name:
+
+```sh
+tsx tests/play_addons.ts /path/to/lord-ts
+```
+
 ## Current limits
 
 The original menu choices become links when the engine provides matching structured choices. Other choices appear as links below the text. A command field on choice screens also lets terminal users enter a key; leaving it blank sends Enter. Local tests cover character creation, fighting, reconnecting, simultaneous players, restart persistence, the lottery, and Aragorn's guessing game. An identified NomadNet client has also created a character and reached town through links and a text form on an isolated local node. All 12 bundled expansions have been checked through their first prompt, but their remaining paths have not been fully tested. Selected screens and interactions have also been tested with MeshChatX; the remaining game paths still need client testing.
