@@ -206,7 +206,7 @@ class PageTests(unittest.TestCase):
         self.assertIn('Art off', footer)
         self.assertIn('Use B&W', footer)
         self.assertIn('Main menu', footer)
-        self.assertRegex(out, r'`<1\|answer`>`b `B357')
+        self.assertRegex(out, r'`<1\|f_answer`>`b `B357')
 
     def test_spaced_choice_labels_are_links_without_duplicate_menu(self):
         state = {'session': 'nonce', 'revision': 12,

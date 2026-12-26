@@ -23,7 +23,7 @@ The socket must be accessible only to the trusted page process. Do not expose it
 
 ## Local setup
 
-Requires Node 22–25 (the pinned `better-sqlite3` release does not list Node 26), npm, Python 3, and a checkout of rns-apps.
+Requires Node 22 or newer, npm, Python 3, and a checkout of rns-apps.
 
 ```sh
 git submodule update --init
@@ -41,7 +41,7 @@ The socket directory should be private to the service and the trusted page proce
 
 The Dockerfile builds the pinned upstream source with Node 24 and runs the bridge separately from rns-apps. Mount a dedicated persistent directory at `/data`, set the container to run as an unprivileged user, and grant the trusted BBS page process access to `/data/bridge.sock`. On an rns-apps node, mount that directory at `/data/apps/rns-lord` and install `pages/lord.mu` separately at `/data/apps/rns-lord-page/lord.mu`; the rns-apps launcher calls that page. The directory containing the executable page must not be writable by the game container. Preserve `/data/state` across upgrades.
 
-Run the game container without network access, with a read-only root filesystem and no added capabilities. The pinned upstream dependencies have known advisories; the image removes the unused Handlebars dependency, but the remaining upstream dependency set has not been fully updated or audited for every gameplay path. This isolation limits the test service's access and is not a substitute for resolving the advisories. The socket is recovered after a crash only when no live service is listening.
+Run the game container without network access, with a read-only root filesystem and no added capabilities. `npm audit` lists no known problems in the pinned upstream dependencies as of December 26, 2026, and the image leaves out the unused Handlebars dependency. Check again when you change the pin. This isolation limits what the game could reach if a problem turns up. The socket is recovered after a crash only when no live service is listening.
 
 For an Unraid host using the standard rns-apps paths, initialize the submodule,
 then run `RNS_LORD_HOST=root@<host> ./deploy.sh`. The script builds before it

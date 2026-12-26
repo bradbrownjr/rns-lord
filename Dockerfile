@@ -5,8 +5,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 make g+
 WORKDIR /opt/rns-lord/vendor/lord-ts
 COPY vendor/lord-ts/ ./
 RUN npm ci --omit=dev --no-audit --no-fund
-# LORD.ts declares Handlebars but the game does not import it. Exclude this
-# unused dependency from the runtime image while upstream's lock is vulnerable.
+# LORD.ts declares Handlebars but the game does not import it. Leave this
+# unused dependency out of the runtime image.
 RUN rm -rf node_modules/handlebars
 
 FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
