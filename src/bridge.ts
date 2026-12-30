@@ -5,6 +5,9 @@ import * as net from 'node:net';
 import * as path from 'node:path';
 import { GameContext } from '../vendor/lord-ts/src/core/GameContext';
 import { GameExitError } from '../vendor/lord-ts/src/core/GameExitError';
+import { Output } from '../vendor/lord-ts/src/core/io/Output';
+import { buildLrdIndex } from '../vendor/lord-ts/src/util/FileUtils';
+import { renderAnsiSection } from '../vendor/lord-ts/src/util/ANSI';
 import type { ISession, GetstrOptions } from '../vendor/lord-ts/src/core/types';
 
 const upstream = path.resolve(__dirname, '../vendor/lord-ts');
@@ -18,10 +21,16 @@ let nextNode = 1;
 
 type Prompt = { kind: 'key' | 'line'; max: number; options: {key: string; label: string}[]; resolve: (value: string) => void };
 
+// Page clients wrap prose to their own width, so the engine lays out an
+// 80-column screen without word-wrapping (wrapWidth below 10 disables it) and
+// with enough rows that ordinary screens never pause for <more>. Applies to
+// every Output, including the in-process expansions' own instances.
+(Output.prototype as unknown as {wrapWidth: () => number}).wrapWidth = () => 0;
+
 class PageSession implements ISession {
     attr = { value: 7 };
-    rows = 24;
-    cols = 32;
+    rows = 100;
+    cols = 80;
     ansiSupported = false;
     ansi = false;
     lastActivityTime = Date.now();
@@ -135,10 +144,20 @@ class GameSession {
 }
 
 function response(conn: net.Socket, value: unknown): void { conn.end(JSON.stringify(value) + '\n'); }
+// The landing page shows the original title art without opening a session.
+let titleArt: string | null = null;
+function title(): string {
+    if (titleArt === null) {
+        const lines = buildLrdIndex(path.join(upstream, 'data', 'LORDTXT.DAT'))['LORD'] || [];
+        titleArt = renderAnsiSection(lines).join('\r\n');
+    }
+    return titleArt;
+}
 async function handle(conn: net.Socket, raw: string): Promise<void> {
     let req: any;
     try { req = JSON.parse(raw); } catch { return response(conn, {error: 'Invalid request.'}); }
-    if (!req || !/^[a-f0-9]{32}$/.test(req.identity || '') || !['open', 'step', 'close'].includes(req.op)) return response(conn, {error: 'Invalid request.'});
+    if (!req || !/^[a-f0-9]{32}$/.test(req.identity || '') || !['open', 'step', 'close', 'title'].includes(req.op)) return response(conn, {error: 'Invalid request.'});
+    if (req.op === 'title') return response(conn, {text: title()});
     const id: string = req.identity;
     let session = sessions.get(id);
     if (req.op === 'close') {
