@@ -17,4 +17,6 @@ COPY pages ./pages
 ENV LORD_RUNTIME_DIR=/data/state \
     RNS_LORD_SOCKET=/data/bridge.sock \
     NODE_ENV=production
+# Run as nobody (65534), the owner deploy.sh gives the /data volume.
+USER 65534:65534
 CMD ["/opt/rns-lord/vendor/lord-ts/node_modules/.bin/tsx", "/opt/rns-lord/src/bridge.ts"]

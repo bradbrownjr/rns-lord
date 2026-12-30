@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import signal
 import socket
 import sqlite3
 import subprocess
@@ -24,10 +25,18 @@ class BridgeIntegrationTests(unittest.TestCase):
         preload.write_text('Math.random = () => 0;\n')
         env = {**os.environ, 'RNS_LORD_SOCKET': self.socket,
                'LORD_RUNTIME_DIR': os.path.join(self.tmp.name, 'runtime'),
-               'NODE_OPTIONS': '--require=' + str(preload)}
+               'NODE_OPTIONS': '--require=' + str(preload),
+               # Tests open many sessions; test_new_sessions_are_rate_limited
+               # checks the node-wide limit itself.
+               'RNS_LORD_NEW_SESSIONS_PER_MIN': '1000'}
         self.env = env
+        self.start_bridge()
+        self.ident = 'a' * 32
+
+    def start_bridge(self, **extra):
         self.proc = subprocess.Popen([str(RUNNER), str(ROOT / 'src/bridge.ts')], cwd=ROOT,
-                                     env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                                     env={**self.env, **extra}, stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.PIPE, start_new_session=True)
         for _ in range(150):
             if os.path.exists(self.socket):
                 break
@@ -36,7 +45,44 @@ class BridgeIntegrationTests(unittest.TestCase):
             time.sleep(0.1)
         else:
             self.fail('Bridge did not start')
-        self.ident = 'a' * 32
+
+    def hard_kill(self):
+        # tsx runs the bridge in a child process. Kill the whole group, as
+        # `docker rm -f` does; killing only tsx leaves the bridge running.
+        os.killpg(self.proc.pid, signal.SIGKILL)
+        self.proc.wait(timeout=5)
+        self.proc.stderr.close()
+
+    def stop_bridge(self):
+        self.proc.terminate()
+        self.proc.wait(timeout=8)
+        self.proc.stderr.close()
+
+    def restart_bridge(self, **extra):
+        self.stop_bridge()
+        self.start_bridge(**extra)
+
+    def probe(self, mode, **extra):
+        env = {**self.env, 'LORD_RUNTIME_DIR': os.path.join(self.tmp.name, 'probe-' + mode), **extra}
+        result = subprocess.run([str(RUNNER), str(ROOT / 'tests/bridge_probe.ts'), mode], cwd=ROOT,
+                                env=env, capture_output=True, text=True, timeout=180)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout.strip().splitlines()[-1])
+
+    def online_flags(self):
+        db = sqlite3.connect(os.path.join(self.tmp.name, 'runtime', 'lord.db'))
+        try:
+            rows = [json.loads(row[0]) for row in db.execute('SELECT data FROM players')]
+            return {row.get('name'): bool(row.get('on_now')) for row in rows}
+        finally:
+            db.close()
+
+    def enter_town(self, identity, name):
+        self.ident = identity
+        state = self.advance_to(self.send('open'), 'Enter the Realm')
+        for value in ('E', 'Y', name, 'Y', 'M', 'K'):
+            state = self.step(state, value)
+        return self.advance_to(state, 'Forest')
 
     def tearDown(self):
         self.proc.terminate()
@@ -78,6 +124,10 @@ class BridgeIntegrationTests(unittest.TestCase):
             state = self.step(state, key)
         self.fail('Did not reach ' + label)
 
+    def send_error(self, op, **kw):
+        time.sleep(0.26)
+        return self.send(op, **kw).get('error', '')
+
     def player_gold(self):
         db = sqlite3.connect(os.path.join(self.tmp.name, 'runtime', 'lord.db'))
         try:
@@ -85,6 +135,109 @@ class BridgeIntegrationTests(unittest.TestCase):
             return next(row['gold'] for row in rows if row.get('name') == 'WagerRanger')
         finally:
             db.close()
+
+    def test_sessions_share_one_storage(self):
+        result = self.probe('shared')
+        self.assertTrue(result['sameStorage'], result)
+        self.assertTrue(result['lockVisible'], result)
+        self.assertTrue(result['messageVisible'], result)
+        self.assertEqual(result['handlesOpen'], 1, result)
+        self.assertEqual(result['handlesAfterClose'], 0, result)
+
+    def test_closing_a_stuck_upstream_duel_ends_the_game(self):
+        # The probe restores upstream's real-time duel, which waits without a prompt.
+        result = self.probe('duel')
+        self.assertTrue(result['stuck'], result)
+        self.assertTrue(result['settled'], result)
+        self.assertLess(result['settleMs'], 3000, result)
+        self.assertTrue(result['attackerOffline'], result)
+
+    def test_sweep_drops_a_session_that_ignores_closing(self):
+        result = self.probe('stuck', RNS_LORD_STUCK_MS='300')
+        self.assertEqual(result, {'wasRetiring': True, 'dropped': True, 'ended': True, 'offline': True})
+
+    def test_attacking_an_online_player_is_refused_without_hanging(self):
+        self.enter_town('b' * 32, 'OnlineTarget')
+        state = self.enter_town('a' * 32, 'OnlineHunter')
+        started = time.monotonic()
+        state = self.step(state, 'S')
+        state = self.advance_to(state, 'Search for player')
+        state = self.step(state, 'S')
+        self.assertEqual(state['pending']['kind'], 'line')
+        state = self.step(state, 'OnlineTarget')
+        state = self.advance_to(state, 'Yes')
+        state = self.step(state, 'Y')
+        state = self.advance_to(state, 'Yes')
+        self.assertIn('Attack', state['text'])
+        state = self.step(state, 'Y')
+        text = ' '.join(re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', state['text']).split())
+        self.assertIn('currently online', text)
+        self.assertIn('Live duels need both warriors', text)
+        self.assertIsNotNone(state['pending'], repr(state))
+        state = self.advance_to(state, 'Search for player')
+        self.assertLess(time.monotonic() - started, 30)
+        db = sqlite3.connect(os.path.join(self.tmp.name, 'runtime', 'lord.db'))
+        try:
+            rows = [json.loads(row[0]) for row in db.execute('SELECT data FROM players')]
+        finally:
+            db.close()
+        hunter = next(row for row in rows if row.get('name') == 'OnlineHunter')
+        self.assertEqual(hunter['pvp_fights'], 3)
+
+    def test_stale_online_players_are_cleared_on_startup(self):
+        self.enter_town(self.ident, 'StaleRanger')
+        self.assertTrue(self.online_flags()['StaleRanger'])
+        # A hard kill skips shutdown, as `docker rm -f` did.
+        self.hard_kill()
+        self.assertTrue(self.online_flags()['StaleRanger'])
+        self.start_bridge()
+        for _ in range(150):
+            try:
+                if 'session' in self.send('open', identity='f' * 32):
+                    break
+            except (ConnectionRefusedError, FileNotFoundError):
+                time.sleep(0.1)
+        else:
+            self.fail('Bridge did not restart')
+        self.assertFalse(self.online_flags()['StaleRanger'])
+
+    def test_sigterm_marks_players_offline(self):
+        self.enter_town(self.ident, 'TermRanger')
+        self.assertTrue(self.online_flags()['TermRanger'])
+        self.proc.terminate()
+        self.assertEqual(self.proc.wait(timeout=8), 0)
+        self.assertFalse(self.online_flags()['TermRanger'])
+        self.start_bridge()
+
+    def test_full_node_evicts_least_recently_used_idle_session(self):
+        self.restart_bridge(RNS_LORD_MAX_SESSIONS='2', RNS_LORD_EVICT_IDLE_MS='1000')
+        first = self.send('open', identity='1' * 32)
+        self.send('open', identity='2' * 32)
+        self.assertIn('busy', self.send('open', identity='3' * 32)['error'])
+        time.sleep(1.1)
+        self.send('open', identity='2' * 32)  # keep the second session in use
+        third = self.send('open', identity='3' * 32)
+        self.assertIn('session', third)
+        self.assertIn('Session ended', self.send_error(
+            'step', identity='1' * 32, session=first['session'], revision=first['revision'], input='\r'))
+
+    def test_session_without_input_expires_quickly(self):
+        self.restart_bridge(RNS_LORD_FIRST_INPUT_MS='800', RNS_LORD_SWEEP_MS='100')
+        idle = self.send('open', identity='1' * 32)
+        self.ident = '2' * 32
+        played = self.step(self.send('open'), '\r')
+        time.sleep(1.5)
+        self.assertIn('Session ended', self.send_error(
+            'step', identity='1' * 32, session=idle['session'], revision=idle['revision'], input='\r'))
+        self.assertEqual(self.send('open')['session'], played['session'])
+
+    def test_new_sessions_are_rate_limited_node_wide(self):
+        self.restart_bridge(RNS_LORD_NEW_SESSIONS_PER_MIN='2')
+        self.assertIn('session', self.send('open', identity='1' * 32))
+        self.assertIn('session', self.send('open', identity='2' * 32))
+        self.assertIn('Try again in a minute', self.send('open', identity='3' * 32)['error'])
+        # Existing sessions are unaffected.
+        self.assertIn('session', self.send('open', identity='1' * 32))
 
     def test_interrupted_guessing_game_keeps_the_wager(self):
         state = self.advance_to(self.send('open'), 'Enter the Realm')
@@ -168,20 +321,9 @@ class BridgeIntegrationTests(unittest.TestCase):
         state = self.advance_to(state, 'Forest')
         self.assertIn('RestartRanger', state['text'])
 
-        self.proc.terminate()
-        self.proc.wait(timeout=8)
-        self.proc.stderr.close()
+        self.stop_bridge()
         self.assertFalse(os.path.exists(self.socket))
-        self.proc = subprocess.Popen([str(RUNNER), str(ROOT / 'src/bridge.ts')], cwd=ROOT,
-                                     env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        for _ in range(150):
-            if os.path.exists(self.socket):
-                break
-            if self.proc.poll() is not None:
-                self.fail('Bridge failed after restart')
-            time.sleep(0.1)
-        else:
-            self.fail('Bridge did not restart')
+        self.start_bridge()
         state = self.advance_to(self.send('open'), 'Enter the Realm')
         state = self.step(state, 'E')
         state = self.advance_to(state, 'Forest')
@@ -197,12 +339,9 @@ class BridgeIntegrationTests(unittest.TestCase):
         self.assertIn('session', self.send('open'))
 
         # A hard kill leaves the socket behind on the persistent volume.
-        self.proc.kill()
-        self.proc.wait(timeout=5)
-        self.proc.stderr.close()
+        self.hard_kill()
         self.assertTrue(os.path.exists(self.socket))
-        self.proc = subprocess.Popen([str(RUNNER), str(ROOT / 'src/bridge.ts')], cwd=ROOT,
-                                     env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        self.start_bridge()
         for _ in range(150):
             if self.proc.poll() is not None:
                 self.fail('Bridge failed to recover stale socket')

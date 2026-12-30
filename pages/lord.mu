@@ -15,7 +15,7 @@ sys.path.insert(0, LIB)
 import rnsapps as ra  # noqa: E402
 
 VERSION = '1.6'
-SOCKET = os.environ.get('RNS_LORD_SOCKET', '/data/apps/rns-lord.sock')
+SOCKET = os.environ.get('RNS_LORD_SOCKET', '/data/apps/rns-lord/bridge.sock')
 ANSI = re.compile(r'\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\)|.)')
 
 
